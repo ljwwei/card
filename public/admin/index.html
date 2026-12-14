@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>後台管理</title>
+  <link rel="stylesheet" href="/css/base.css" />
+  <link rel="stylesheet" href="/css/admin.css" />
+</head>
+<body>
+  <!-- 登入 -->
+  <main class="login-wrap" id="loginView" hidden>
+    <form class="panel login-card" id="loginForm">
+      <h1>後台管理</h1>
+      <p class="muted small">請輸入管理密碼</p>
+      <input class="input" id="password" type="password" autocomplete="current-password" placeholder="管理密碼" required />
+      <button class="btn primary" type="submit" id="loginBtn">登入</button>
+      <p class="msg" id="loginMsg" role="alert"></p>
+    </form>
+  </main>
+
+  <!-- 管理面板 -->
+  <div id="adminView" hidden>
+    <header class="admin-top">
+      <div>
+        <h1>後台管理</h1>
+        <p class="muted small">線上版本 <b id="curVersion">—</b>｜資料更新日期 <b id="curDate">—</b></p>
+      </div>
+      <div class="top-actions">
+        <a class="btn small" href="/" target="_blank" rel="noopener">開啟主網頁</a>
+        <button class="btn small" id="logoutBtn" type="button">登出</button>
+      </div>
+    </header>
+
+    <nav class="tabs" id="tabs" role="tablist">
+      <button class="tab active" data-tab="1" type="button">上傳更新</button>
+      <button class="tab" data-tab="2" type="button">下載與 AI 範本</button>
+      <button class="tab" data-tab="3" type="button">歷史還原</button>
+    </nav>
+
+    <main class="admin-grid">
+      <section class="panel block" data-tab="1" style="grid-area: upload">
+        <h2>① 上傳或貼上 JSON</h2>
+        <p class="muted small">把 AI 整理好的檔案拖進來、選擇檔案，或直接把 JSON 文字貼在下方。</p>
+        <label class="dropzone" id="dropzone">
+          <input type="file" id="fileInput" accept=".json,application/json,text/plain" hidden />
+          <span id="dropText">拖放 .json 檔到這裡，或點此選擇檔案</span>
+        </label>
+        <textarea class="json-area" id="jsonText" spellcheck="false" placeholder='或在此貼上 JSON 內容：{ "schemaVersion": 1, ... }'></textarea>
+        <input class="input" id="noteInput" type="text" maxlength="200" placeholder="本次更新備註（選填，例如：2026Q4 活動更新）" />
+        <div class="row">
+          <button class="btn" id="validateBtn" type="button">檢查格式</button>
+          <button class="btn primary" id="publishBtn" type="button" disabled>確認發佈</button>
+        </div>
+        <p class="msg" id="uploadMsg" role="status"></p>
+      </section>
+
+      <section class="panel block" data-tab="1" style="grid-area: result">
+        <h2>② 檢查結果與變更摘要</h2>
+        <div id="resultBox" class="muted small">尚未檢查。請先在左側載入 JSON 後按「檢查格式」。</div>
+      </section>
+
+      <section class="panel block" data-tab="2" style="grid-area: ai">
+        <h2>下載與 AI 範本</h2>
+        <p class="muted small">更新流程：下載目前線上 JSON → 連同下方「AI 提示詞」貼給 Muse 等 AI，並附上新的卡片／支付資訊 → AI 產出完整 JSON → 回到「上傳更新」。</p>
+        <div class="row wrap">
+          <button class="btn" id="downloadCurrent" type="button">下載目前線上 JSON</button>
+          <button class="btn" id="copyCurrent" type="button">複製目前線上 JSON</button>
+        </div>
+        <div class="row wrap">
+          <button class="btn primary" id="copyPrompt" type="button">複製 AI 提示詞與格式規格</button>
+          <a class="btn" href="/ai-prompt.txt" download="ai-prompt.txt">下載提示詞檔</a>
+        </div>
+        <p class="msg" id="aiMsg" role="status"></p>
+        <details>
+          <summary>預覽 AI 提示詞</summary>
+          <textarea class="json-area short" id="promptPreview" readonly></textarea>
+        </details>
+      </section>
+
+      <section class="panel block" data-tab="3" style="grid-area: history">
+        <h2>歷史版本（保留最近 30 次）</h2>
+        <p class="muted small">還原會把舊版本重新發佈為最新版本，資料更新日期以還原當日為準。</p>
+        <div id="historyBox" class="muted small">載入中…</div>
+        <p class="msg" id="historyMsg" role="status"></p>
+      </section>
+    </main>
+  </div>
+
+  <script src="/admin/admin.js"></script>
+</body>
+</html>

@@ -2,106 +2,67 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>信用卡回饋整理｜建置中</title>
-  <style>
-    :root {
-      color-scheme: light dark;
-      font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
-    }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      background: #f8fafc;
-      color: #0f172a;
-    }
-    @media (prefers-color-scheme: dark) {
-      body {
-        background: #0f172a;
-        color: #f1f5f9;
-      }
-      .card {
-        background: #1e293b;
-        border-color: #334155;
-      }
-      footer {
-        border-color: #334155;
-        color: #94a3b8;
-      }
-    }
-    main {
-      flex: 1;
-      display: grid;
-      place-items: center;
-      padding: 2rem 1rem;
-    }
-    .card {
-      max-width: 520px;
-      width: 100%;
-      padding: 2rem;
-      border-radius: 16px;
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
-      text-align: center;
-    }
-    h1 {
-      margin: 0 0 0.75rem;
-      font-size: 1.5rem;
-    }
-    p {
-      margin: 0;
-      line-height: 1.6;
-      opacity: 0.85;
-    }
-    footer {
-      text-align: center;
-      padding: 1rem;
-      font-size: 0.875rem;
-      color: #64748b;
-      border-top: 1px solid #e2e8f0;
-    }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>信用卡回饋計算</title>
+  <meta name="description" content="選擇信用卡、行動支付與店家，快速試算回饋。" />
+  <link rel="stylesheet" href="/css/base.css" />
+  <link rel="stylesheet" href="/css/main.css" />
 </head>
 <body>
-  <main>
-    <section class="card">
-      <h1>信用卡回饋整理網站</h1>
-      <p>GitHub 與 Cloudflare 自動部署通道已建立，主頁面功能規劃中。</p>
-    </section>
+  <header class="topbar">
+    <h1>信用卡回饋計算</h1>
+    <p class="sub">依序選擇：信用卡 → 行動支付 → 店家 → 消費金額，立即算出回饋。</p>
+  </header>
+
+  <div class="banner" id="banner" hidden><div class="inner" id="bannerInner"></div></div>
+
+  <main class="layout" id="layout">
+    <div class="steps">
+      <section class="step panel" id="stepCard">
+        <h2><span class="num">1</span>使用的信用卡</h2>
+        <input class="input" id="cardSearch" type="search" placeholder="搜尋銀行或卡名，例如：玉山、unicard、cube" autocomplete="off" />
+        <div class="picker-list tall" id="cardList"></div>
+        <div id="cardOptions"></div>
+      </section>
+
+      <section class="step panel" id="stepPay">
+        <h2><span class="num">2</span>搭配的行動支付</h2>
+        <p class="hint" id="payHint">不選行動支付＝直接刷卡；只選行動支付（信用卡選「不使用」）＝單查行動支付回饋。</p>
+        <div class="pill-wrap" id="payList"></div>
+      </section>
+
+      <section class="step panel" id="stepMerchant">
+        <h2><span class="num">3</span>付款的店家</h2>
+        <input class="input" id="merchantSearch" type="search" placeholder="搜尋店家，例如：7-11、全聯、星巴克" autocomplete="off" />
+        <div class="chips" id="categoryChips"></div>
+        <div class="picker-list" id="merchantList"></div>
+      </section>
+
+      <section class="step panel" id="stepAmount">
+        <h2><span class="num">4</span>消費金額</h2>
+        <div class="amount-row">
+          <span class="prefix">NT$</span>
+          <input class="input amount-input" id="amount" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="輸入金額" autocomplete="off" />
+        </div>
+        <div class="quick" id="quick"></div>
+      </section>
+    </div>
+
+    <aside class="result panel" id="result" aria-live="polite">
+      <button class="result-handle" id="resultHandle" type="button" aria-expanded="false">
+        <span><span class="h-main" id="handleMain">預估回饋</span><br /><span class="h-sub" id="handleSub">請先選擇</span></span>
+        <span class="chev">▲</span>
+      </button>
+      <div class="result-body" id="resultBody"></div>
+    </aside>
   </main>
 
-  <footer>
-    累計瀏覽人次：<span id="visit-count">載入中…</span>
+  <footer class="site-footer">
+    <span>資料更新日期：<b id="updatedDate">—</b></span>
+    <span>累計瀏覽人次：<b id="visitCount">載入中…</b></span>
   </footer>
 
-  <script>
-    (async function loadVisitCount() {
-      const el = document.getElementById("visit-count");
-      const sessionKey = "card_site_visited";
-      const hasVisited = sessionStorage.getItem(sessionKey) === "1";
-
-      try {
-        const res = await fetch("/api/visits", {
-          method: hasVisited ? "GET" : "POST",
-          cache: "no-store",
-        });
-        const data = await res.json();
-        if (data && data.ok && typeof data.total === "number") {
-          if (!hasVisited) {
-            sessionStorage.setItem(sessionKey, "1");
-          }
-          el.textContent = data.total.toLocaleString("zh-TW");
-        } else {
-          el.textContent = "等待資料庫連線";
-        }
-      } catch {
-        el.textContent = "暫時無法取得";
-      }
-    })();
-  </script>
+  <script src="/js/engine.js"></script>
+  <script src="/js/app.js"></script>
 </body>
 </html>
