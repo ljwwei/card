@@ -79,7 +79,8 @@
 .blocked-title { font-size: 1.05rem; font-weight: 800; margin-bottom: 6px; }
 .blocked-note { font-size: 0.92rem; line-height: 1.55; }
 .blocked-actions { margin-top: 12px; display: grid; gap: 8px; }
-.result.is-blocked .result-handle .h-main { color: var(--bad); }
+.result.is-blocked .result-handle .h-main,
+.result.is-error .result-handle .h-main { color: var(--bad); }
 .empty-note { color: var(--muted); padding: 14px 4px; font-size: 0.92rem; }
 
 .chips { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; margin-top: 10px; padding-bottom: 6px; }
@@ -92,6 +93,22 @@
 .amount-row { display: flex; gap: 8px; align-items: center; }
 .amount-row .prefix { font-weight: 700; color: var(--muted); }
 .amount-input { font-size: 1.3rem; font-weight: 700; min-height: 52px; }
+.input.is-invalid { border-color: var(--bad); background: var(--bad-soft); }
+.input.is-invalid:focus { outline-color: var(--bad); }
+.amount-msg {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bad-soft);
+  color: var(--bad);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.search-hint {
+  margin-top: 6px;
+  font-size: 0.82rem;
+  color: var(--accent);
+}
 .quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .quick .pill { min-height: 34px; padding: 3px 12px; font-size: 0.88rem; }
 

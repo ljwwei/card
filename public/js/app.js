@@ -33,8 +33,10 @@
     paymentId: null,
     merchantId: null,
     amount: 0,
+    amountError: "",
     cardQuery: "",
     merchantQuery: "",
+    merchantAutoResetMsg: "",
     category: "",
   };
 
@@ -254,11 +256,30 @@
       box.append(h("div", { class: "pill-wrap" },
         h("button", { class: "pill", type: "button", "aria-pressed": String(state.merchantId === null), onclick: () => chooseMerchant(null) }, "一般消費（未指定店家）")));
     }
+    const hintEl = $("merchantSearchHint");
+    if (hintEl) {
+      hintEl.textContent = state.merchantAutoResetMsg;
+      hintEl.hidden = !state.merchantAutoResetMsg;
+    }
+
     const list = cfg.merchants.filter(
       (m) => (!state.category || m.category === state.category) &&
         E.matchesQuery([m.name].concat(m.aliases || [], catName[m.category] || "").join(" "), q)
     );
     if (!list.length && !showGeneral) {
+      if (state.category && q.trim()) {
+        const allCount = cfg.merchants.filter((m) =>
+          E.matchesQuery([m.name].concat(m.aliases || [], catName[m.category] || "").join(" "), q)
+        ).length;
+        if (allCount > 0) {
+          box.append(
+            h("div", { class: "empty-note" },
+              `在「${catName[state.category] || state.category}」分類中找不到「${q.trim()}」（其他分類共有 ${allCount} 筆）。`,
+              h("button", { class: "btn small", type: "button", style: "margin-left:8px", onclick: () => setCategory("") }, "切回「全部」查看"))
+          );
+          return;
+        }
+      }
       box.append(h("div", { class: "empty-note" }, cfg.merchants.length ? "找不到符合的店家。" : "尚未匯入店家資料，可使用「一般消費」。"));
       return;
     }
@@ -298,6 +319,7 @@
 
   function setCategory(id) {
     state.category = id;
+    state.merchantAutoResetMsg = "";
     renderMerchants();
   }
 
@@ -308,24 +330,68 @@
 
   /* ------------------------------ 步驟 4：金額 ------------------------------ */
 
+  function parseAmountInput(raw) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) return { valid: true, value: 0, error: "" };
+    const normalized = trimmed.replace(/[,\s，]/g, "");
+    if (normalized.startsWith("-")) {
+      return { valid: false, value: 0, error: "消費金額不可為負數，請輸入正整數。" };
+    }
+    if (normalized.includes(".")) {
+      return { valid: false, value: 0, error: "請輸入整數金額（不支援小數點，未自動改寫）。" };
+    }
+    if (!/^\d+$/.test(normalized)) {
+      return { valid: false, value: 0, error: "請輸入有效的正整數金額（僅限數字）。" };
+    }
+    if (normalized.length > 9) {
+      return { valid: false, value: 0, error: "消費金額上限為 999,999,999 元。" };
+    }
+    const n = Number(normalized);
+    if (!Number.isFinite(n) || n <= 0) {
+      return { valid: false, value: 0, error: "請輸入大於 0 的消費金額。" };
+    }
+    return { valid: true, value: n, error: "" };
+  }
+
+  function applyAmountValidity(input, error) {
+    state.amountError = error || "";
+    input.setCustomValidity(state.amountError);
+    input.classList.toggle("is-invalid", Boolean(state.amountError));
+    input.setAttribute("aria-invalid", String(Boolean(state.amountError)));
+    const msgEl = $("amountMsg");
+    if (msgEl) {
+      msgEl.textContent = state.amountError;
+      msgEl.hidden = !state.amountError;
+    }
+  }
+
   function setAmount(n, syncInput) {
+    const input = $("amount");
     state.amount = n;
-    if (syncInput) $("amount").value = n ? n.toLocaleString("en-US") : "";
+    applyAmountValidity(input, "");
+    if (syncInput) input.value = n ? n.toLocaleString("en-US") : "";
     renderResult();
   }
 
   function initAmount() {
     const input = $("amount");
     input.addEventListener("input", () => {
-      const digits = input.value.replace(/[^\d]/g, "").slice(0, 9);
-      const n = digits ? Number(digits) : 0;
-      input.value = n ? n.toLocaleString("en-US") : "";
-      setAmount(n, false);
+      const parsed = parseAmountInput(input.value);
+      state.amount = parsed.valid ? parsed.value : 0;
+      applyAmountValidity(input, parsed.error);
+      renderResult();
+    });
+    input.addEventListener("blur", () => {
+      const parsed = parseAmountInput(input.value);
+      if (parsed.valid && parsed.value > 0) {
+        input.value = parsed.value.toLocaleString("en-US");
+      }
     });
     const q = $("quick");
     [100, 500, 1000, 3000, 5000, 10000, 30000].forEach((v) =>
       q.append(h("button", { class: "pill", type: "button", onclick: () => setAmount(v, true) }, v.toLocaleString("zh-TW")))
     );
+    q.append(h("button", { class: "pill", type: "button", onclick: () => setAmount(0, true) }, "清除"));
   }
 
   /* ------------------------------ 結果 ------------------------------ */
@@ -373,6 +439,7 @@
     const resultEl = $("result");
     body.replaceChildren();
     resultEl.classList.remove("is-blocked");
+    resultEl.classList.toggle("is-error", Boolean(state.amountError));
     const hasChoice = state.cardId || state.paymentId;
     if (!hasChoice) {
       $("handleMain").textContent = "預估回饋";
@@ -434,25 +501,39 @@
 
     const hasAmount = r.amount > 0;
     const bigText = hasAmount ? `NT$ ${money(r.totalValue)}` : pct(r.effectiveRate);
-    $("handleMain").textContent = hasAmount ? `預估回饋 NT$ ${money(r.totalValue)}（${pct(r.effectiveRate)}）` : `回饋率 ${pct(r.effectiveRate)}`;
+    $("handleMain").textContent = state.amountError
+      ? "金額格式有誤"
+      : hasAmount
+        ? `預估回饋 NT$ ${money(r.totalValue)}（${pct(r.effectiveRate)}）`
+        : `回饋率 ${pct(r.effectiveRate)}`;
     $("handleSub").textContent = `${MODE_TEXT[r.mode]}・${r.merchant.name}`;
+
+    let subText = hasAmount ? "預估回饋（點數依設定折合現金）" : "合計回饋率；輸入消費金額後可試算實際回饋";
+    if (r.mode === "payment" && r.bestScenario) {
+      const bestSummary = hasAmount
+        ? `NT$ ${money(r.bestScenario.totalValue)}（實質 ${pct(r.bestScenario.effectiveRate)}）`
+        : pct(r.bestScenario.nominalRate);
+      subText = `上方為基本回饋（不限付款來源）；改用「${r.bestScenario.label}」最高約 ${bestSummary}`;
+    }
 
     body.append(
       h("div", { class: "res-mode" }, `${MODE_TEXT[r.mode]}・${r.merchant.name}`),
+      state.amountError && h("div", { class: "inline-note bad", style: "margin-top:8px" }, `⚠️ ${state.amountError}（目前僅顯示回饋率）`),
       h("div", { class: "res-total" },
         h("span", { class: "big" }, bigText),
         hasAmount && h("span", { class: "rate" }, `合計約 ${pct(r.effectiveRate)}`)),
-      h("div", { class: "res-sub" }, hasAmount ? "預估回饋（點數依設定折合現金）" : "合計回饋率；輸入消費金額後可試算實際回饋"),
+      h("div", { class: "res-sub" }, subText),
       r.restrictionNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ 使用條件：" + r.restrictionNote)
     );
 
     if (r.mode === "payment") {
       r.scenarios.forEach((s) => {
+        const capped = hasAmount && Math.abs(s.nominalRate - s.effectiveRate) > 0.01;
         body.append(
           h("div", { class: "scenario" + (s.isBest ? " best" : "") },
             h("div", { class: "scenario-head" },
               h("span", { class: "title" }, s.label, s.isBest && h("span", { class: "badge good", style: "margin-left:6px" }, "回饋最高")),
-              h("span", { class: "comp-sum" }, hasAmount ? `約 NT$ ${money(s.totalValue)}（${pct(s.effectiveRate)}）` : pct(s.nominalRate))),
+              h("span", { class: "comp-sum" }, hasAmount ? `約 NT$ ${money(s.totalValue)}（${capped ? "實質 " : ""}${pct(s.effectiveRate)}）` : pct(s.nominalRate))),
             h("div", { class: "desc" }, s.desc),
             renderSide(s.side, r.amount))
         );
@@ -538,6 +619,13 @@
     });
     $("merchantSearch").addEventListener("input", (e) => {
       state.merchantQuery = e.target.value;
+      if (state.merchantQuery.trim() && state.category) {
+        const prev = state.idx.categoryById[state.category];
+        state.category = "";
+        state.merchantAutoResetMsg = `已自動切回「全部」分類搜尋${prev ? "（原篩選：" + prev.name + "）" : ""}`;
+      } else if (!state.merchantQuery.trim()) {
+        state.merchantAutoResetMsg = "";
+      }
       renderMerchants();
     });
     $("resultHandle").addEventListener("click", () => {

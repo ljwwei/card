@@ -377,20 +377,37 @@
         const accSide = computeSide(paymentRules(pay, ["account"], acc), { merchant, amount, today, paymentId: pay.id, cardId: null, options: {} });
         if (accSide.excluded || accSide.nominalRate <= 0) return;
         const s = score(accSide, amount);
-        const rateText = fmtRate(accSide.nominalRate) + "%";
+        const accEff = amount > 0 ? (accSide.value / amount) * 100 : accSide.nominalRate;
+        const accCapped = amount > 0 && Math.abs(accSide.nominalRate - accEff) > 0.01;
         if (s > currentScore + 1e-9) {
-          const gain = amount > 0 ? `，本筆約 ${fmtMoney(accSide.value)} 元，比目前多 ${fmtMoney(accSide.value - base.totalValue)} 元` : `，高於目前組合的 ${fmtRate(base.nominalRate)}%`;
+          let detail;
+          if (amount > 0) {
+            const diffText = `比目前多 ${fmtMoney(accSide.value - base.totalValue)} 元`;
+            detail = accCapped
+              ? `本筆實質約 ${fmtRate(accEff)}%（約 ${fmtMoney(accSide.value)} 元，原回饋率 ${fmtRate(accSide.nominalRate)}% 但已達上限；${diffText}）`
+              : `可享約 ${fmtRate(accEff)}%（本筆約 ${fmtMoney(accSide.value)} 元，${diffText}）`;
+          } else {
+            detail = `可享約 ${fmtRate(accSide.nominalRate)}%，高於目前組合的 ${fmtRate(base.nominalRate)}%`;
+          }
           base.tips.push({
             type: "better",
             title: `帳戶回饋更划算${scoreLabel}`,
-            text: `在「${merchant.name}」改用「${pay.name}」並連結「${acc}」付款（不刷信用卡）可享約 ${rateText}${gain}。`,
+            text: `在「${merchant.name}」改用「${pay.name}」並連結「${acc}」付款（不刷信用卡）${detail}。`,
             side: accSide,
           });
         } else {
+          let detail;
+          if (amount > 0) {
+            detail = accCapped
+              ? `本筆實質約 ${fmtRate(accEff)}%（約 ${fmtMoney(accSide.value)} 元，原回饋率 ${fmtRate(accSide.nominalRate)}% 但已達上限；不含信用卡回饋）`
+              : `另有約 ${fmtRate(accEff)}%（約 ${fmtMoney(accSide.value)} 元；不含信用卡回饋）`;
+          } else {
+            detail = `另有約 ${fmtRate(accSide.nominalRate)}% 回饋（不含信用卡回饋）`;
+          }
           base.tips.push({
             type: "info",
             title: "另有帳戶限定回饋",
-            text: `「${pay.name}」連結「${acc}」付款另有約 ${rateText} 回饋（不含信用卡回饋），目前刷卡組合已不低於它。`,
+            text: `「${pay.name}」連結「${acc}」付款${detail}，目前刷卡組合已不低於它。`,
             side: accSide,
           });
         }
@@ -416,8 +433,8 @@
     // 3) 只選行動支付 → 單查
     base.mode = "payment";
     const ctx = { merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: true };
-    const mk = (key, label, desc, rules) => {
-      const side = computeSide(rules, ctx);
+    const mk = (key, label, desc, rules, evalCtx) => {
+      const side = computeSide(rules, evalCtx || ctx);
       const total = side.value;
       return {
         key,
@@ -431,13 +448,53 @@
     };
     base.scenarios.push(mk("any", "基本回饋（不限付款來源）", "不論用餘額或綁定帳戶／信用卡付款都適用", paymentRules(pay, [])));
 
-    const cardRules = compat.accountOnly ? [] : paymentRules(pay, ["card"]).filter((r) => (r.fundingSource || "any") === "card");
-    if (cardRules.some((r) => r.mode !== "exclude" && ruleMatches(r, ctx))) {
-      const only = [];
-      cardRules.forEach((r) => (toArr(r.when && r.when.cards) || []).forEach((id) => only.includes(id) || only.push(id)));
-      const names = only.map((id) => (idx.cardById[id] ? `${idx.cardById[id].bank}${idx.cardById[id].name}` : id));
-      base.scenarios.push(mk("card", "綁定信用卡付款", names.length ? `需綁定：${names.join("、")}` : "綁定信用卡付款時才有的回饋", paymentRules(pay, ["card"])));
+    const cardOnlyRules = compat.accountOnly
+      ? []
+      : paymentRules(pay, ["card"]).filter((r) => (r.fundingSource || "any") === "card" && r.mode !== "exclude");
+    const matchedCardRules = cardOnlyRules.filter((r) => ruleMatches(r, ctx));
+    if (matchedCardRules.length) {
+      const mentioned = [];
+      let hasGeneric = false;
+      matchedCardRules.forEach((r) => {
+        const only = toArr(r.when && r.when.cards);
+        if (!only || !only.length) hasGeneric = true;
+        else only.forEach((id) => mentioned.includes(id) || mentioned.push(id));
+      });
+
+      const cardPool = paymentRules(pay, ["card"]);
+      if (!mentioned.length) {
+        base.scenarios.push(
+          mk("card", "綁定信用卡付款", "綁定信用卡付款時才有的回饋", cardPool, { merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: false })
+        );
+      } else {
+        const anySig = base.scenarios[0].side.items.map((it) => it.name + ":" + it.ratePercent).join("|");
+        if (hasGeneric) {
+          const genSc = mk("card-generic", "綁定一般信用卡付款", "綁定一般支援之信用卡付款時適用的回饋", cardPool, {
+            merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: false,
+          });
+          const genSig = genSc.side.items.map((it) => it.name + ":" + it.ratePercent).join("|");
+          if (genSig !== anySig) base.scenarios.push(genSc);
+        }
+        const bySig = new Map();
+        mentioned.forEach((cid) => {
+          if (!checkCombination(config, { cardId: cid, paymentId: pay.id, merchantId: merchant.id }, idx).allowed) return;
+          const sc = mk("card-" + cid, "", "", cardPool, {
+            merchant, amount, today, paymentId: pay.id, cardId: cid, options: {}, ignoreCards: false,
+          });
+          const sig = (sc.side.excluded ? "X:" + sc.side.excluded.name : sc.side.items.map((it) => it.name + ":" + it.ratePercent).join("|"));
+          if (sig === anySig) return;
+          const name = idx.cardById[cid] ? `${idx.cardById[cid].bank}${idx.cardById[cid].name}` : cid;
+          if (bySig.has(sig)) bySig.get(sig).names.push(name);
+          else bySig.set(sig, { sc, names: [name] });
+        });
+        bySig.forEach(({ sc, names }) => {
+          sc.label = `綁定指定信用卡付款（${names.join("／")}）`;
+          sc.desc = `需綁定：${names.join("、")}`;
+          base.scenarios.push(sc);
+        });
+      }
     }
+
     accountNames(pay, ctx).forEach((acc, i) => {
       base.scenarios.push(mk("account" + i, `連結「${acc}」付款`, "需使用此類帳戶付款才享有此回饋", paymentRules(pay, ["account"], acc)));
     });
@@ -447,12 +504,22 @@
     base.scenarios.forEach((s) => key(s) > key(best) + 1e-9 && (best = s));
     best.isBest = base.scenarios.length > 1 && !best.side.excluded && key(best) > 0;
     const first = base.scenarios[0];
-    if (best !== first) {
-      const more = amount > 0 ? `，本筆約 ${fmtMoney(best.totalValue)} 元（比基本多 ${fmtMoney(best.totalValue - first.totalValue)} 元）` : `（基本為 ${fmtRate(first.nominalRate)}%）`;
+    base.bestScenario = best !== first && best.isBest ? best : null;
+    if (base.bestScenario) {
+      let rateDetail;
+      if (amount > 0) {
+        const capped = Math.abs(best.nominalRate - best.effectiveRate) > 0.01;
+        const moreText = `比基本多 ${fmtMoney(best.totalValue - first.totalValue)} 元`;
+        rateDetail = capped
+          ? `本筆實質約 ${fmtRate(best.effectiveRate)}%（約 ${fmtMoney(best.totalValue)} 元，原回饋率 ${fmtRate(best.nominalRate)}% 但已達上限；${moreText}）`
+          : `本筆約 ${fmtRate(best.effectiveRate)}%（約 ${fmtMoney(best.totalValue)} 元，${moreText}）`;
+      } else {
+        rateDetail = `最高約 ${fmtRate(best.nominalRate)}%（基本為 ${fmtRate(first.nominalRate)}%）`;
+      }
       base.tips.push({
         type: "better",
         title: "有更高回饋的付款方式",
-        text: `在「${merchant.name}」使用「${pay.name}」，${best.label}最高約 ${fmtRate(best.nominalRate)}%${more}。${best.desc}。`,
+        text: `在「${merchant.name}」使用「${pay.name}」，${best.label}${rateDetail}。${best.desc}。`,
       });
     }
     base.components.push({ role: "payment", title: pay.name, subtitle: "單查行動支付", side: first.side });

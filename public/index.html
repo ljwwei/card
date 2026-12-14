@@ -34,6 +34,7 @@
       <section class="step panel" id="stepMerchant">
         <h2><span class="num">3</span>付款的店家</h2>
         <input class="input" id="merchantSearch" type="search" placeholder="搜尋店家，例如：7-11、全聯、星巴克" autocomplete="off" />
+        <div class="search-hint" id="merchantSearchHint" hidden></div>
         <div class="chips" id="categoryChips"></div>
         <div class="picker-list" id="merchantList"></div>
       </section>
@@ -42,8 +43,9 @@
         <h2><span class="num">4</span>消費金額</h2>
         <div class="amount-row">
           <span class="prefix">NT$</span>
-          <input class="input amount-input" id="amount" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="輸入金額" autocomplete="off" />
+          <input class="input amount-input" id="amount" type="text" inputmode="numeric" placeholder="輸入整數金額" autocomplete="off" />
         </div>
+        <div class="amount-msg" id="amountMsg" role="alert" hidden></div>
         <div class="quick" id="quick"></div>
       </section>
     </div>
