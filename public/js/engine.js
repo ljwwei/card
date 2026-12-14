@@ -287,6 +287,7 @@
   function accountNames(pay, ctx) {
     const names = [];
     (pay.rules || []).forEach((r) => {
+      if (r.mode === "exclude") return;
       if ((r.fundingSource || "any") !== "account") return;
       if (!ruleMatches(r, ctx)) return;
       const n = r.requiredAccount || "指定帳戶";
@@ -374,6 +375,7 @@
       // 帳戶限定回饋提示
       accountNames(pay, payCtx).forEach((acc) => {
         const accSide = computeSide(paymentRules(pay, ["account"], acc), { merchant, amount, today, paymentId: pay.id, cardId: null, options: {} });
+        if (accSide.excluded || accSide.nominalRate <= 0) return;
         const s = score(accSide, amount);
         const rateText = fmtRate(accSide.nominalRate) + "%";
         if (s > currentScore + 1e-9) {
@@ -396,6 +398,7 @@
 
       // 指定信用卡綁定加碼提示（目前選的卡不在名單內）
       (pay.rules || []).forEach((r) => {
+        if (r.mode === "exclude" || num(r.ratePercent, 0) <= 0) return;
         if ((r.fundingSource || "any") !== "card") return;
         const only = toArr(r.when && r.when.cards);
         if (!only || only.includes(card.id)) return;
@@ -429,7 +432,7 @@
     base.scenarios.push(mk("any", "基本回饋（不限付款來源）", "不論用餘額或綁定帳戶／信用卡付款都適用", paymentRules(pay, [])));
 
     const cardRules = compat.accountOnly ? [] : paymentRules(pay, ["card"]).filter((r) => (r.fundingSource || "any") === "card");
-    if (cardRules.some((r) => ruleMatches(r, ctx))) {
+    if (cardRules.some((r) => r.mode !== "exclude" && ruleMatches(r, ctx))) {
       const only = [];
       cardRules.forEach((r) => (toArr(r.when && r.when.cards) || []).forEach((id) => only.includes(id) || only.push(id)));
       const names = only.map((id) => (idx.cardById[id] ? `${idx.cardById[id].bank}${idx.cardById[id].name}` : id));
@@ -442,7 +445,7 @@
     const key = (s) => (amount > 0 ? s.totalValue : s.nominalRate);
     let best = base.scenarios[0];
     base.scenarios.forEach((s) => key(s) > key(best) + 1e-9 && (best = s));
-    best.isBest = base.scenarios.length > 1;
+    best.isBest = base.scenarios.length > 1 && !best.side.excluded && key(best) > 0;
     const first = base.scenarios[0];
     if (best !== first) {
       const more = amount > 0 ? `，本筆約 ${fmtMoney(best.totalValue)} 元（比基本多 ${fmtMoney(best.totalValue - first.totalValue)} 元）` : `（基本為 ${fmtRate(first.nominalRate)}%）`;
