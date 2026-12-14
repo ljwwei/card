@@ -13,6 +13,11 @@
 | `src/auth.js` | 後台登入（密碼讀自 Secret `ADMIN_PASSWORD`） |
 | `wrangler.jsonc` | Worker 設定與 D1 綁定（`DB` → `card-db`） |
 
+## JSON 綁卡與通路限制欄位
+- `paymentMethods[].bindableCards`（選填）：該行動支付可綁定的信用卡 `id` 陣列（省略表示不限；可搭配 `bindableNote` 說明）。
+- `paymentRestrictions`（頂層選填陣列）：店家 × 支付（`paymentId: "direct"` 為直接刷卡）的可用卡限制，格式為 `{ merchantId, paymentId, allowedCards, note }`。
+  - 前端選支付時先以 `bindableCards` 過濾卡片，選店家後再與 `paymentRestrictions[].allowedCards` 取交集；不支援或 `allowedCards` 為空（`[]`）的組合會灰掉並顯示 `note`。
+
 ## 部署
 推送到 `main` 即由 Cloudflare 自動建置部署。
 

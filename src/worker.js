@@ -15,6 +15,7 @@ const EMPTY_CONFIG = {
   merchants: [],
   paymentMethods: [],
   cards: [],
+  paymentRestrictions: [],
 };
 
 function json(payload, status = 200, extraHeaders = {}) {

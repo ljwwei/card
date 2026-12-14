@@ -277,10 +277,46 @@ export function validateConfig(cfg) {
     if (!isObj(pm)) return E(p, "必須是物件");
     if (!isStr(pm.name)) E(`${p}.name`, "必須填寫名稱");
     if (pm.note !== undefined && typeof pm.note !== "string") E(`${p}.note`, "必須是文字");
+    if (pm.bindableNote !== undefined && pm.bindableNote !== null && typeof pm.bindableNote !== "string") {
+      E(`${p}.bindableNote`, "必須是文字");
+    }
+    if (pm.bindableCards !== undefined && pm.bindableCards !== null) {
+      checkRefs(pm.bindableCards, cardIds, `${p}.bindableCards`, "信用卡 id");
+    }
     if (!Array.isArray(pm.rules)) return E(`${p}.rules`, "必須是陣列（沒有規則請填 []）");
     if (pm.rules.length > 200) E(`${p}.rules`, "單一支付最多 200 條規則");
     pm.rules.forEach((r, j) => validateRule(r, `${p}.rules[${j}]`, "payment", null));
   });
+
+  // ---- 通路 × 支付限制（選填）----
+  const restrictions = cfg.paymentRestrictions;
+  if (restrictions !== undefined) {
+    if (!Array.isArray(restrictions)) {
+      E("paymentRestrictions", "必須是陣列（沒有資料請填 []）");
+    } else {
+      if (restrictions.length > 5000) E("paymentRestrictions", "最多 5000 筆限制");
+      const seenPairs = new Set();
+      restrictions.forEach((r, i) => {
+        const p = `paymentRestrictions[${i}]`;
+        if (!isObj(r)) return E(p, "必須是物件");
+        if (!isStr(r.merchantId)) E(`${p}.merchantId`, "必須填寫店家 id");
+        else if (!merchantIds.has(r.merchantId)) E(`${p}.merchantId`, `找不到店家 id「${r.merchantId}」`);
+        if (!isStr(r.paymentId)) E(`${p}.paymentId`, "必須填寫行動支付 id（直接刷卡請填 direct）");
+        else if (r.paymentId !== "direct" && !paymentIds.has(r.paymentId)) E(`${p}.paymentId`, `找不到行動支付 id「${r.paymentId}」`);
+        if (isStr(r.merchantId) && isStr(r.paymentId)) {
+          const pair = `${r.merchantId}::${r.paymentId}`;
+          if (seenPairs.has(pair)) W(p, `重複的店家×支付組合「${r.merchantId} / ${r.paymentId}」，後者會覆蓋前者`);
+          else seenPairs.add(pair);
+        }
+        if (!Array.isArray(r.allowedCards)) E(`${p}.allowedCards`, "必須是信用卡 id 陣列（皆不可用請填 []）");
+        else {
+          checkRefs(r.allowedCards, cardIds, `${p}.allowedCards`, "信用卡 id");
+          if (r.allowedCards.length === 0 && !isStr(r.note)) W(p, "allowedCards 為空陣列時，建議填寫 note 說明原因");
+        }
+        if (r.note !== undefined && r.note !== null && typeof r.note !== "string") E(`${p}.note`, "必須是文字");
+      });
+    }
+  }
 
   cfg.cards.forEach((c, i) => {
     const p = `cards[${i}]`;
@@ -302,6 +338,7 @@ export function validateConfig(cfg) {
       paymentMethods: cfg.paymentMethods.length,
       merchants: cfg.merchants.length,
       merchantCategories: cfg.merchantCategories.length,
+      paymentRestrictions: Array.isArray(cfg.paymentRestrictions) ? cfg.paymentRestrictions.length : 0,
       rules: totalRules.count,
     },
   };
@@ -312,16 +349,17 @@ export function validateConfig(cfg) {
 export function diffConfigs(oldCfg, newCfg) {
   const result = {};
   const sections = [
-    ["cards", (x) => `${x.bank || ""} ${x.name || x.id}`.trim()],
-    ["paymentMethods", (x) => x.name || x.id],
-    ["merchants", (x) => x.name || x.id],
-    ["merchantCategories", (x) => x.name || x.id],
+    ["cards", (x) => x.id, (x) => `${x.bank || ""} ${x.name || x.id}`.trim()],
+    ["paymentMethods", (x) => x.id, (x) => x.name || x.id],
+    ["merchants", (x) => x.id, (x) => x.name || x.id],
+    ["merchantCategories", (x) => x.id, (x) => x.name || x.id],
+    ["paymentRestrictions", (x) => `${x.merchantId}::${x.paymentId}`, (x) => `${x.merchantId} × ${x.paymentId}`],
   ];
-  for (const [key, nameOf] of sections) {
+  for (const [key, keyOf, nameOf] of sections) {
     const oldList = (oldCfg && Array.isArray(oldCfg[key]) && oldCfg[key]) || [];
     const newList = (newCfg && Array.isArray(newCfg[key]) && newCfg[key]) || [];
-    const oldMap = new Map(oldList.map((x) => [x.id, x]));
-    const newMap = new Map(newList.map((x) => [x.id, x]));
+    const oldMap = new Map(oldList.map((x) => [keyOf(x), x]));
+    const newMap = new Map(newList.map((x) => [keyOf(x), x]));
     const added = [];
     const removed = [];
     const changed = [];

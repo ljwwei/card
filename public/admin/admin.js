@@ -159,8 +159,14 @@
       out.append(h("div", {}, h("h3", {}, `提醒（${data.warnings.length}）— 不影響發佈，建議確認`), h("ul", { class: "res-list warn" }, data.warnings.map((x) => h("li", {}, x)))));
     }
     if (data.diff) {
-      const names = { cards: "信用卡", paymentMethods: "行動支付", merchants: "店家", merchantCategories: "店家分類" };
-      const rows = Object.keys(names).map((k) => {
+      const names = {
+        cards: "信用卡",
+        paymentMethods: "行動支付",
+        merchants: "店家",
+        merchantCategories: "店家分類",
+        paymentRestrictions: "通路支付限制",
+      };
+      const rows = Object.keys(names).filter((k) => data.diff[k]).map((k) => {
         const d = data.diff[k];
         const detail = [];
         if (d.added.length) detail.push("新增：" + d.added.slice(0, 12).join("、") + (d.added.length > 12 ? "…" : ""));

@@ -18,11 +18,24 @@
   "meta": { "periodLabel": "2026 Q4", "notice": "回饋規則以各銀行與支付官方公告為準" },
   "merchantCategories": [ { "id": "convenience", "name": "超商" } ],
   "merchants": [ { "id": "7-eleven", "name": "7-ELEVEN", "category": "convenience", "aliases": ["7-11", "小七", "統一超商"] } ],
-  "paymentMethods": [ { "id": "linepay", "name": "LINE Pay", "note": "", "rules": [ /* 規則，見第四節 */ ] } ],
-  "cards": [ { "id": "...", "bank": "...", "name": "...", "note": "", "aliases": [], "options": [ /* 見第三節 */ ], "rules": [ /* 規則，見第四節 */ ] } ]
+  "paymentMethods": [
+    { "id": "linepay", "name": "LINE Pay", "note": "", "bindableCards": ["..."], "bindableNote": "", "rules": [ /* 規則，見第四節 */ ] }
+  ],
+  "cards": [ { "id": "...", "bank": "...", "name": "...", "note": "", "aliases": [], "options": [ /* 見第三節 */ ], "rules": [ /* 規則，見第四節 */ ] } ],
+  "paymentRestrictions": [
+    { "merchantId": "7-eleven", "paymentId": "linepay", "allowedCards": ["..."], "note": "限制原因說明" }
+  ]
 }
-- 四個陣列 merchantCategories / merchants / paymentMethods / cards 一定要存在；沒有資料就填 []。
+- 四個陣列 merchantCategories / merchants / paymentMethods / cards 一定要存在；沒有資料就填 []。paymentRestrictions 為選填（無限制可填 [] 或省略）。
 - meta.periodLabel 填資料所屬期別，meta.notice 填顯示在結果下方的免責聲明（可省略）。
+
+【綁卡與通路支付限制（防呆欄位）】
+1. paymentMethods[].bindableCards（選填）：該行動支付可綁定的收錄信用卡 id 陣列（省略或 null 表示所有收錄卡皆可綁；[] 表示皆不可綁）。可搭配 bindableNote 補充說明。
+2. paymentRestrictions（頂層選填陣列）：店家 × 支付的刷卡限制，每筆包含：
+   - merchantId：店家 id（需存在於 merchants）
+   - paymentId：行動支付 id，或 "direct" 代表直接刷卡
+   - allowedCards：該組合可用的信用卡 id 陣列（與 bindableCards 取交集；空陣列 [] 表示所有收錄卡皆不可用，前端會灰掉該組合並顯示 note）
+   - note：限制或使用條件說明（例如「7-ELEVEN 不受理全支付」「僅線上點餐可用」「限帳戶餘額，不可綁信用卡」）
 
 ========================================
 三、信用卡與「卡況選項」（options）
@@ -170,6 +183,7 @@ cards[].rules 與 paymentMethods[].rules 使用同一種格式：
 □ 所有 id 只含英文、數字、- _ .，同類別內不重複；paymentMethods 的 id 不可使用 "direct"。
 □ merchants[].category 一定能在 merchantCategories 找到對應 id。
 □ rules 裡 when 用到的 merchants / categories / payments / cards / cardOptions，都能在對應清單找到（cardOptions 的 key 與 value 要存在於該卡 options）。
+□ 若有填 paymentMethods[].bindableCards 或 paymentRestrictions，裡面的 merchantId／paymentId（含 "direct"）／cardId 都能在對應清單找到，且 allowedCards 為 [] 時已填寫 note。
 □ 每張卡至少有一條 base 或 override 規則；每條非 exclude 規則都有數字型的 ratePercent（3.3 代表 3.3%）。
 □ 上限、unitValue 都是數字或 null，不是字串；日期是 "YYYY-MM-DD"。
 □ 行動支付的 account 類規則都有填 requiredAccount；需登錄的活動有填 requiresRegistration: true。

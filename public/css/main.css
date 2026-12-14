@@ -6,8 +6,8 @@
   max-width: 1120px; margin: 0 auto; padding: 14px 16px 28px;
   display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start;
 }
-.steps { display: grid; gap: 14px; }
-.step { padding: 16px; }
+.steps { display: grid; gap: 14px; min-width: 0; }
+.step { padding: 16px; min-width: 0; }
 .step h2 { font-size: 1.05rem; display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .step .num {
   width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff;
@@ -25,14 +25,69 @@
 .group-title:first-child { margin-top: 2px; }
 .pill-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
 .pill .sub { font-size: 0.78rem; color: var(--muted); font-weight: 400; }
+.pill.blocked {
+  background: var(--surface-2);
+  border-style: dashed;
+  border-color: var(--border);
+  color: var(--muted);
+  opacity: 0.68;
+}
+.pill.blocked:hover { opacity: 0.9; border-color: var(--muted); }
+.pill.blocked[aria-pressed="true"] {
+  background: var(--bad-soft);
+  border-color: var(--bad);
+  border-style: solid;
+  color: var(--bad);
+  opacity: 1;
+}
+.pill-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--border);
+  color: var(--muted);
+}
+.pill.blocked[aria-pressed="true"] .pill-tag {
+  background: rgba(192, 51, 43, 0.16);
+  color: var(--bad);
+}
+.pill-tag.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.inline-note {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+.inline-note.bad { background: var(--bad-soft); color: var(--bad); font-weight: 600; }
+.inline-note.warn { background: var(--warn-soft); color: var(--warn); }
+.inline-note.info { background: var(--surface-2); color: var(--muted); }
+.inline-note.muted-note { background: transparent; padding: 6px 2px 0; color: var(--muted); font-size: 0.82rem; }
+
+.blocked-box {
+  margin-top: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--bad-soft);
+  border: 1px solid rgba(192, 51, 43, 0.28);
+  color: var(--bad);
+}
+.blocked-title { font-size: 1.05rem; font-weight: 800; margin-bottom: 6px; }
+.blocked-note { font-size: 0.92rem; line-height: 1.55; }
+.blocked-actions { margin-top: 12px; display: grid; gap: 8px; }
+.result.is-blocked .result-handle .h-main { color: var(--bad); }
 .empty-note { color: var(--muted); padding: 14px 4px; font-size: 0.92rem; }
 
-.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
-.chips .pill { min-height: 32px; padding: 3px 12px; font-size: 0.86rem; }
+.chips { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; margin-top: 10px; padding-bottom: 6px; }
+.chips .pill { min-height: 32px; padding: 3px 12px; font-size: 0.86rem; flex-shrink: 0; white-space: nowrap; }
 
-.options-box { margin-top: 12px; padding: 12px; background: var(--surface-2); border-radius: 12px; display: grid; gap: 12px; }
+.options-box { margin-top: 12px; padding: 12px; background: var(--surface-2); border-radius: 12px; display: grid; gap: 12px; min-width: 0; }
 .options-box .opt-label { font-weight: 700; font-size: 0.9rem; margin-bottom: 6px; }
-.card-note { margin-top: 10px; font-size: 0.86rem; color: var(--muted); }
+.card-note { margin-top: 10px; font-size: 0.86rem; color: var(--muted); overflow-wrap: anywhere; }
 
 .amount-row { display: flex; gap: 8px; align-items: center; }
 .amount-row .prefix { font-weight: 700; color: var(--muted); }

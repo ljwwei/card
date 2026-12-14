@@ -24,12 +24,128 @@
   }
 
   function buildIndex(config) {
-    const idx = { cardById: {}, payById: {}, merchantById: {}, categoryById: {} };
+    const idx = { cardById: {}, payById: {}, merchantById: {}, categoryById: {}, restrictionByKey: {} };
     (config.cards || []).forEach((c) => (idx.cardById[c.id] = c));
     (config.paymentMethods || []).forEach((p) => (idx.payById[p.id] = p));
     (config.merchants || []).forEach((m) => (idx.merchantById[m.id] = m));
     (config.merchantCategories || []).forEach((c) => (idx.categoryById[c.id] = c));
+    (config.paymentRestrictions || []).forEach((r) => {
+      if (r && r.merchantId && r.paymentId) idx.restrictionByKey[r.merchantId + "::" + r.paymentId] = r;
+    });
     return idx;
+  }
+
+  function isAccountOnlyNote(note) {
+    const s = String(note || "");
+    if (!s) return false;
+    if (/不受理|未列入|未見官方|不收/.test(s)) return false;
+    return /帳戶|餘額/.test(s);
+  }
+
+  function getRestriction(config, merchantId, paymentId, idx) {
+    if (!merchantId || merchantId === GENERAL.id) return null;
+    const map = idx || buildIndex(config);
+    return map.restrictionByKey[merchantId + "::" + (paymentId || DIRECT)] || null;
+  }
+
+  function getAllowedCards(config, paymentId, merchantId, idx) {
+    const map = idx || buildIndex(config);
+    let allowed = (config.cards || []).map((c) => c.id);
+    const pm = paymentId && paymentId !== DIRECT ? map.payById[paymentId] : null;
+    let bindableSet = null;
+    if (pm && Array.isArray(pm.bindableCards)) {
+      bindableSet = new Set(pm.bindableCards);
+      allowed = allowed.filter((id) => bindableSet.has(id));
+    }
+    const restriction = getRestriction(config, merchantId, paymentId || DIRECT, map);
+    let restrictionSet = null;
+    if (restriction && Array.isArray(restriction.allowedCards)) {
+      restrictionSet = new Set(restriction.allowedCards);
+      allowed = allowed.filter((id) => restrictionSet.has(id));
+    }
+    return {
+      allowedCardIds: allowed,
+      allowedSet: new Set(allowed),
+      bindableSet,
+      restrictionSet,
+      restriction,
+      restrictionEmpty: Boolean(restriction && Array.isArray(restriction.allowedCards) && restriction.allowedCards.length === 0),
+      bindableNote: (pm && pm.bindableNote) || "",
+      paymentNote: (pm && pm.note) || "",
+    };
+  }
+
+  function checkCombination(config, input, idx) {
+    const map = idx || buildIndex(config);
+    const cardId = input && input.cardId ? input.cardId : null;
+    const paymentId = input && input.paymentId && input.paymentId !== DIRECT ? input.paymentId : null;
+    const merchantId = input && input.merchantId && input.merchantId !== GENERAL.id ? input.merchantId : null;
+    const pm = paymentId ? map.payById[paymentId] : null;
+    const restriction = getRestriction(config, merchantId, paymentId || DIRECT, map);
+    const info = getAllowedCards(config, paymentId, merchantId, map);
+
+    if (cardId) {
+      if (pm && Array.isArray(pm.bindableCards) && !pm.bindableCards.includes(cardId)) {
+        return {
+          allowed: false,
+          reasonType: "unbindable",
+          title: `${pm.name} 無法綁定此信用卡`,
+          note: pm.bindableNote || `${pm.name} 不支援綁定此張信用卡`,
+          allowedCardIds: info.allowedCardIds,
+          restriction,
+          bindableNote: info.bindableNote,
+          canUseAccountOnly: false,
+        };
+      }
+      if (restriction && Array.isArray(restriction.allowedCards)) {
+        if (restriction.allowedCards.length === 0) {
+          return {
+            allowed: false,
+            reasonType: "restriction-empty",
+            title: paymentId ? "此店家不支援此支付刷卡" : "此店家不支援直接刷此信用卡",
+            note: restriction.note || "此組合不支援刷卡",
+            allowedCardIds: [],
+            restriction,
+            bindableNote: info.bindableNote,
+            canUseAccountOnly: Boolean(paymentId && isAccountOnlyNote(restriction.note)),
+          };
+        }
+        if (!restriction.allowedCards.includes(cardId)) {
+          return {
+            allowed: false,
+            reasonType: "restriction-card",
+            title: paymentId ? "此店家使用此支付不支援該信用卡" : "此店家直接刷卡不支援該信用卡",
+            note: restriction.note || "此店家搭配此支付方式不支援此張信用卡",
+            allowedCardIds: info.allowedCardIds,
+            restriction,
+            bindableNote: info.bindableNote,
+            canUseAccountOnly: Boolean(paymentId && /帳戶|餘額/.test(restriction.note || "")),
+          };
+        }
+      }
+      return { allowed: true, restriction, allowedCardIds: info.allowedCardIds, bindableNote: info.bindableNote };
+    }
+
+    if (paymentId) {
+      if (restriction && Array.isArray(restriction.allowedCards) && restriction.allowedCards.length === 0) {
+        if (isAccountOnlyNote(restriction.note)) {
+          return { allowed: true, accountOnly: true, restriction, allowedCardIds: [], bindableNote: info.bindableNote };
+        }
+        return {
+          allowed: false,
+          reasonType: "restriction-empty",
+          title: "此店家不受理此行動支付",
+          note: restriction.note || "此店家不支援此支付方式",
+          allowedCardIds: [],
+          restriction,
+          bindableNote: info.bindableNote,
+          canUseAccountOnly: false,
+        };
+      }
+      return { allowed: true, restriction, allowedCardIds: info.allowedCardIds, bindableNote: info.bindableNote };
+    }
+
+    return { allowed: true, restriction: null, allowedCardIds: info.allowedCardIds, bindableNote: "" };
   }
 
   function resolveOptions(card, selected) {
@@ -199,9 +315,39 @@
     const pay = input.paymentId ? idx.payById[input.paymentId] : null;
     if (!card && !pay) return { mode: "none" };
 
-    const base = { merchant, card, payment: pay, amount, today, tips: [], scenarios: [], components: [] };
+    const base = {
+      merchant,
+      card,
+      payment: pay,
+      amount,
+      today,
+      tips: [],
+      scenarios: [],
+      components: [],
+      blocked: null,
+      restrictionNote: "",
+      bindableNote: "",
+    };
     const options = card ? resolveOptions(card, input.options) : {};
     base.options = options;
+
+    const compat = checkCombination(config, { cardId: card ? card.id : null, paymentId: pay ? pay.id : null, merchantId: merchant.id }, idx);
+    base.bindableNote = compat.bindableNote || "";
+    if (compat.restriction && compat.restriction.note) base.restrictionNote = compat.restriction.note;
+    if (!compat.allowed) {
+      base.mode = card && pay ? "card+payment" : card ? "card" : "payment";
+      base.blocked = {
+        reasonType: compat.reasonType,
+        title: compat.title,
+        note: compat.note,
+        allowedCardIds: compat.allowedCardIds || [],
+        canUseAccountOnly: !!compat.canUseAccountOnly,
+      };
+      base.totalValue = 0;
+      base.nominalRate = 0;
+      base.effectiveRate = 0;
+      return base;
+    }
 
     // 1) 只選信用卡 → 直接刷卡
     if (card && !pay) {
@@ -282,7 +428,7 @@
     };
     base.scenarios.push(mk("any", "基本回饋（不限付款來源）", "不論用餘額或綁定帳戶／信用卡付款都適用", paymentRules(pay, [])));
 
-    const cardRules = paymentRules(pay, ["card"]).filter((r) => (r.fundingSource || "any") === "card");
+    const cardRules = compat.accountOnly ? [] : paymentRules(pay, ["card"]).filter((r) => (r.fundingSource || "any") === "card");
     if (cardRules.some((r) => ruleMatches(r, ctx))) {
       const only = [];
       cardRules.forEach((r) => (toArr(r.when && r.when.cards) || []).forEach((id) => only.includes(id) || only.push(id)));
@@ -320,5 +466,17 @@
     return q.split(/\s+/).every((t) => h.includes(t));
   }
 
-  root.CardEngine = { calculate, buildIndex, resolveOptions, matchesQuery, taiwanToday, computeSide, GENERAL, DIRECT };
+  root.CardEngine = {
+    calculate,
+    buildIndex,
+    resolveOptions,
+    matchesQuery,
+    taiwanToday,
+    computeSide,
+    getRestriction,
+    getAllowedCards,
+    checkCombination,
+    GENERAL,
+    DIRECT,
+  };
 })(typeof window !== "undefined" ? window : globalThis);

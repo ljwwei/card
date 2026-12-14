@@ -25,7 +25,8 @@
   const spendFmt = (v) => Math.round(v).toLocaleString("zh-TW");
 
   const state = {
-    config: { cards: [], paymentMethods: [], merchants: [], merchantCategories: [], meta: {} },
+    config: { cards: [], paymentMethods: [], merchants: [], merchantCategories: [], paymentRestrictions: [], meta: {} },
+    idx: E.buildIndex({}),
     cardId: null,
     noCard: false,
     options: {},
@@ -37,6 +38,14 @@
     category: "",
   };
 
+  function rerenderAll() {
+    renderCards();
+    renderCardOptions();
+    renderPayments();
+    renderMerchants();
+    renderResult();
+  }
+
   /* ------------------------------ 步驟 1：信用卡 ------------------------------ */
 
   function renderCards() {
@@ -47,6 +56,8 @@
       box.append(h("div", { class: "empty-note" }, "尚未匯入信用卡資料。"));
       return;
     }
+
+    const allowed = E.getAllowedCards(state.config, state.paymentId, state.merchantId, state.idx);
     const list = cards.filter((c) => E.matchesQuery([c.bank, c.name, c.bank + c.name].concat(c.aliases || []).join(" "), state.cardQuery));
 
     const showNone = E.matchesQuery("不使用信用卡 只查行動支付", state.cardQuery);
@@ -60,18 +71,55 @@
       box.append(h("div", { class: "empty-note" }, "找不到符合的信用卡。"));
       return;
     }
+
     const groups = new Map();
     list.forEach((c) => {
       if (!groups.has(c.bank)) groups.set(c.bank, []);
       groups.get(c.bank).push(c);
     });
+
     groups.forEach((cs, bank) => {
       box.append(
         h("div", { class: "group-title" }, bank),
         h("div", { class: "pill-wrap" },
-          cs.map((c) => h("button", { class: "pill", type: "button", "aria-pressed": String(state.cardId === c.id), onclick: () => chooseCard(c.id) }, c.name)))
+          cs.map((c) => {
+            const ok = allowed.allowedSet.has(c.id);
+            let reason = "";
+            let tag = "";
+            if (!ok) {
+              if (allowed.bindableSet && !allowed.bindableSet.has(c.id)) {
+                reason = allowed.bindableNote || "所選行動支付無法綁定此卡";
+                tag = "不可綁";
+              } else {
+                reason = (allowed.restriction && allowed.restriction.note) || "所選店家／支付不支援此卡";
+                tag = "不可用";
+              }
+            }
+            return h("button", {
+              class: "pill" + (ok ? "" : " blocked"),
+              type: "button",
+              title: reason || null,
+              "aria-pressed": String(state.cardId === c.id),
+              onclick: () => chooseCard(c.id),
+            }, c.name, tag && h("span", { class: "pill-tag" }, tag));
+          }))
       );
     });
+
+    let noteEl = $("cardInlineNote");
+    if (!noteEl) {
+      noteEl = h("div", { id: "cardInlineNote" });
+      $("cardList").insertAdjacentElement("afterend", noteEl);
+    }
+    noteEl.replaceChildren();
+    if (allowed.restriction && allowed.restriction.note && (allowed.restrictionEmpty || allowed.allowedCardIds.length < cards.length)) {
+      noteEl.append(
+        h("div", { class: "inline-note" + (allowed.restrictionEmpty ? " bad" : " warn") },
+          (allowed.restrictionEmpty ? "🚫 " : "⚠️ ") + allowed.restriction.note)
+      );
+    } else if (state.paymentId && allowed.bindableNote && allowed.bindableSet && allowed.bindableSet.size < cards.length) {
+      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + allowed.bindableNote));
+    }
   }
 
   function chooseCard(id) {
@@ -79,18 +127,16 @@
     state.noCard = id === null;
     state.options = {};
     if (id) {
-      const card = state.config.cards.find((c) => c.id === id);
-      state.options = E.resolveOptions(card, {});
+      const card = state.idx.cardById[id];
+      if (card) state.options = E.resolveOptions(card, {});
     }
-    renderCards();
-    renderCardOptions();
-    renderResult();
+    rerenderAll();
   }
 
   function renderCardOptions() {
     const box = $("cardOptions");
     box.replaceChildren();
-    const card = state.config.cards.find((c) => c.id === state.cardId);
+    const card = state.cardId ? state.idx.cardById[state.cardId] : null;
     if (!card) return;
     if (card.options && card.options.length) {
       box.append(
@@ -119,17 +165,71 @@
 
   function renderPayments() {
     const box = $("payList");
-    box.replaceChildren(
-      h("button", { class: "pill", type: "button", "aria-pressed": String(state.paymentId === null), onclick: () => choosePayment(null) }, "不使用行動支付（直接刷卡）"),
-      ...state.config.paymentMethods.map((p) =>
-        h("button", { class: "pill", type: "button", "aria-pressed": String(state.paymentId === p.id), onclick: () => choosePayment(p.id) }, p.name))
-    );
+    const directCheck = state.cardId
+      ? E.checkCombination(state.config, { cardId: state.cardId, paymentId: null, merchantId: state.merchantId }, state.idx)
+      : (() => {
+          const r = E.getRestriction(state.config, state.merchantId, E.DIRECT, state.idx);
+          if (r && Array.isArray(r.allowedCards) && r.allowedCards.length === 0) {
+            return { allowed: false, note: r.note || "此店家不支援直接刷卡", reasonType: "restriction-empty" };
+          }
+          return { allowed: true, restriction: r };
+        })();
+
+    const pills = [
+      h("button", {
+        class: "pill" + (directCheck.allowed ? "" : " blocked"),
+        type: "button",
+        title: directCheck.allowed ? null : directCheck.note,
+        "aria-pressed": String(state.paymentId === null),
+        onclick: () => choosePayment(null),
+      }, "不使用行動支付（直接刷卡）", !directCheck.allowed && h("span", { class: "pill-tag" }, "不可用")),
+    ];
+
+    let anyBlocked = !directCheck.allowed;
+    state.config.paymentMethods.forEach((p) => {
+      const check = E.checkCombination(state.config, { cardId: state.cardId, paymentId: p.id, merchantId: state.merchantId }, state.idx);
+      const blocked = !check.allowed;
+      if (blocked) anyBlocked = true;
+      let tag = "";
+      if (blocked) tag = check.reasonType === "unbindable" ? "不可綁此卡" : "不可用";
+      else if (check.accountOnly) tag = "限帳戶";
+      pills.push(
+        h("button", {
+          class: "pill" + (blocked ? " blocked" : ""),
+          type: "button",
+          title: blocked ? check.note : (check.accountOnly && check.restriction ? check.restriction.note : p.bindableNote || null),
+          "aria-pressed": String(state.paymentId === p.id),
+          onclick: () => choosePayment(p.id),
+        }, p.name, tag && h("span", { class: "pill-tag" + (check.accountOnly && !blocked ? " warn" : "") }, tag))
+      );
+    });
+
+    box.replaceChildren(...pills);
+
+    // 行動支付區塊下方補充說明（綁卡／通路限制）
+    let noteEl = $("payInlineNote");
+    if (!noteEl) {
+      noteEl = h("div", { id: "payInlineNote" });
+      $("stepPay").append(noteEl);
+    }
+    noteEl.replaceChildren();
+    const selPm = state.paymentId ? state.idx.payById[state.paymentId] : null;
+    const selRestriction = E.getRestriction(state.config, state.merchantId, state.paymentId || E.DIRECT, state.idx);
+    const selCheck = E.checkCombination(state.config, { cardId: state.cardId, paymentId: state.paymentId, merchantId: state.merchantId }, state.idx);
+    if (!selCheck.allowed && selCheck.note) {
+      noteEl.append(h("div", { class: "inline-note bad" }, "🚫 " + selCheck.note));
+    } else if (selRestriction && selRestriction.note) {
+      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + selRestriction.note));
+    } else if (selPm && selPm.bindableNote) {
+      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + selPm.bindableNote));
+    } else if (anyBlocked) {
+      noteEl.append(h("div", { class: "inline-note muted-note" }, "灰底項目表示目前卡片或店家不支援，點選可查看原因。"));
+    }
   }
 
   function choosePayment(id) {
     state.paymentId = id;
-    renderPayments();
-    renderResult();
+    rerenderAll();
   }
 
   /* ------------------------------ 步驟 3：店家 ------------------------------ */
@@ -162,6 +262,8 @@
       box.append(h("div", { class: "empty-note" }, cfg.merchants.length ? "找不到符合的店家。" : "尚未匯入店家資料，可使用「一般消費」。"));
       return;
     }
+
+    const checkMerchants = Boolean(state.cardId || state.paymentId);
     const groups = new Map();
     list.forEach((m) => {
       const key = catName[m.category] || "其他";
@@ -172,7 +274,24 @@
       box.append(
         h("div", { class: "group-title" }, title),
         h("div", { class: "pill-wrap" },
-          ms.map((m) => h("button", { class: "pill", type: "button", "aria-pressed": String(state.merchantId === m.id), onclick: () => chooseMerchant(m.id) }, m.name)))
+          ms.map((m) => {
+            let blocked = false;
+            let reason = "";
+            if (checkMerchants) {
+              const c = E.checkCombination(state.config, { cardId: state.cardId, paymentId: state.paymentId, merchantId: m.id }, state.idx);
+              if (!c.allowed) {
+                blocked = true;
+                reason = c.note || "目前組合不支援此店家";
+              }
+            }
+            return h("button", {
+              class: "pill" + (blocked ? " blocked" : ""),
+              type: "button",
+              title: reason || null,
+              "aria-pressed": String(state.merchantId === m.id),
+              onclick: () => chooseMerchant(m.id),
+            }, m.name, blocked && h("span", { class: "pill-tag" }, "不可用"));
+          }))
       );
     });
   }
@@ -184,8 +303,7 @@
 
   function chooseMerchant(id) {
     state.merchantId = id;
-    renderMerchants();
-    renderResult();
+    rerenderAll();
   }
 
   /* ------------------------------ 步驟 4：金額 ------------------------------ */
@@ -252,7 +370,9 @@
 
   function renderResult() {
     const body = $("resultBody");
+    const resultEl = $("result");
     body.replaceChildren();
+    resultEl.classList.remove("is-blocked");
     const hasChoice = state.cardId || state.paymentId;
     if (!hasChoice) {
       $("handleMain").textContent = "預估回饋";
@@ -272,6 +392,46 @@
     });
     if (r.mode === "none") return;
 
+    // 組合受限／不支援
+    if (r.blocked) {
+      resultEl.classList.add("is-blocked");
+      $("handleMain").textContent = "此組合無法使用";
+      $("handleSub").textContent = `${r.blocked.title}・${r.merchant.name}`;
+
+      const actions = [];
+      if (r.blocked.allowedCardIds.length) {
+        actions.push(
+          h("div", { class: "blocked-actions" },
+            h("div", { class: "small muted" }, "可改選支援此組合的信用卡："),
+            h("div", { class: "pill-wrap" },
+              r.blocked.allowedCardIds.map((cid) => {
+                const c = state.idx.cardById[cid];
+                return c && h("button", { class: "pill", type: "button", onclick: () => chooseCard(cid) }, `${c.bank} ${c.name}`);
+              })))
+        );
+      }
+      const quickBtns = [];
+      if (r.blocked.canUseAccountOnly && r.payment) {
+        quickBtns.push(h("button", { class: "btn small", type: "button", onclick: () => chooseCard(null) }, `改單查 ${r.payment.name}（帳戶／餘額）`));
+      }
+      if (r.card && r.payment && r.merchant.id !== E.GENERAL.id) {
+        const directOk = E.checkCombination(state.config, { cardId: r.card.id, paymentId: null, merchantId: r.merchant.id }, state.idx).allowed;
+        if (directOk) {
+          quickBtns.push(h("button", { class: "btn small", type: "button", onclick: () => choosePayment(null) }, `改為直接刷 ${r.card.name}`));
+        }
+      }
+      if (quickBtns.length) actions.push(h("div", { class: "blocked-actions pill-wrap" }, quickBtns));
+
+      body.append(
+        h("div", { class: "res-mode" }, `${MODE_TEXT[r.mode]}・${r.merchant.name}`),
+        h("div", { class: "blocked-box" },
+          h("div", { class: "blocked-title" }, "🚫 " + r.blocked.title),
+          h("div", { class: "blocked-note" }, r.blocked.note)),
+        ...actions
+      );
+      return;
+    }
+
     const hasAmount = r.amount > 0;
     const bigText = hasAmount ? `NT$ ${money(r.totalValue)}` : pct(r.effectiveRate);
     $("handleMain").textContent = hasAmount ? `預估回饋 NT$ ${money(r.totalValue)}（${pct(r.effectiveRate)}）` : `回饋率 ${pct(r.effectiveRate)}`;
@@ -282,7 +442,8 @@
       h("div", { class: "res-total" },
         h("span", { class: "big" }, bigText),
         hasAmount && h("span", { class: "rate" }, `合計約 ${pct(r.effectiveRate)}`)),
-      h("div", { class: "res-sub" }, hasAmount ? "預估回饋（點數依設定折合現金）" : "合計回饋率；輸入消費金額後可試算實際回饋")
+      h("div", { class: "res-sub" }, hasAmount ? "預估回饋（點數依設定折合現金）" : "合計回饋率；輸入消費金額後可試算實際回饋"),
+      r.restrictionNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ 使用條件：" + r.restrictionNote)
     );
 
     if (r.mode === "payment") {
@@ -355,20 +516,19 @@
         paymentMethods: cfg.paymentMethods || [],
         merchants: cfg.merchants || [],
         merchantCategories: cfg.merchantCategories || [],
+        paymentRestrictions: cfg.paymentRestrictions || [],
       };
+      state.idx = E.buildIndex(state.config);
       $("updatedDate").textContent = data.updatedDate || "尚未更新";
       $("visitCount").textContent = typeof data.total === "number" ? data.total.toLocaleString("zh-TW") : "—";
       if (!state.config.cards.length && !state.config.paymentMethods.length) {
         showBanner("尚未匯入回饋資料，請稍後再來。", false, false);
       }
-    } catch (err) {
+    } catch {
       showBanner("資料載入失敗，請檢查網路後重試。", true, true);
       $("visitCount").textContent = "—";
     }
-    renderCards();
-    renderPayments();
-    renderMerchants();
-    renderResult();
+    rerenderAll();
   }
 
   function init() {
