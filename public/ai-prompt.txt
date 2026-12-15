@@ -70,6 +70,7 @@ cards[].rules 與 paymentMethods[].rules 使用同一種格式：
   "group": "",
   "note": "",
   "requiresRegistration": false,
+  "limited": false,
   "validFrom": "2026-10-01",
   "validUntil": "2026-12-31"
 }
@@ -91,6 +92,7 @@ cards[].rules 與 paymentMethods[].rules 使用同一種格式：
 - group：互斥群組名稱（見 bonus 說明），一般省略。
 - note：給使用者看的補充說明（例如「需於 App 切換方案」「限週五」）。
 - requiresRegistration：需要事先登錄／報名才有回饋填 true。
+- limited：限量活動（名額有限／總回饋上限／額滿即止）填 true；非限量可省略或填 false。僅供前端顯示紅色「限量」標籤，不影響計算。
 - validFrom / validUntil：活動期間，格式 "YYYY-MM-DD"。過期的規則網站會自動停用，不用你手動刪除。
 
 【when 適用條件（全部可省略，多個條件為「且」關係）】

@@ -30,6 +30,7 @@ const RULE_KEYS = [
   "group",
   "note",
   "requiresRegistration",
+  "limited",
   "validFrom",
   "validUntil",
   "fundingSource",
@@ -207,6 +208,9 @@ export function validateConfig(cfg) {
     }
     if (rule.requiresRegistration !== undefined && typeof rule.requiresRegistration !== "boolean") {
       E(`${p}.requiresRegistration`, "必須是 true 或 false");
+    }
+    if (rule.limited !== undefined && typeof rule.limited !== "boolean") {
+      E(`${p}.limited`, "必須是 true 或 false");
     }
     for (const k of ["validFrom", "validUntil"]) {
       if (rule[k] !== undefined && rule[k] !== null && !validDate(rule[k])) {

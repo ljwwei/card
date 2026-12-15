@@ -219,6 +219,7 @@
         unitValue: unitValueOf(rule),
         note: rule.note || "",
         requiresRegistration: !!rule.requiresRegistration,
+        limited: rule.limited === true,
         minAmount: rule.when && rule.when.minAmount != null ? rule.when.minAmount : null,
         validUntil: rule.validUntil || "",
         fallback: false,

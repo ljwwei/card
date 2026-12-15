@@ -402,6 +402,7 @@
     const badges = [h("span", { class: "badge" }, it.fallback ? "超過上限改算基本" : MODE_LABEL[it.mode] || "")];
     if (it.capped) badges.push(h("span", { class: "badge warn" }, "已達上限"));
     if (it.requiresRegistration) badges.push(h("span", { class: "badge warn" }, "需登錄"));
+    if (it.limited) badges.push(h("span", { class: "badge bad" }, "限量"));
     if (it.minAmount != null) badges.push(h("span", { class: "badge" }, `單筆滿 ${money(it.minAmount)} 元`));
     if (it.validUntil) badges.push(h("span", { class: "badge" }, `至 ${it.validUntil}`));
 
