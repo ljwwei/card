@@ -248,14 +248,46 @@
 
     const catName = {};
     cfg.merchantCategories.forEach((c) => (catName[c.id] = c.name));
+    const checkMerchants = Boolean(state.cardId || state.paymentId);
+    const makeMerchantPill = (m, isQuick) => {
+      let blocked = false;
+      let reason = "";
+      if (checkMerchants) {
+        const c = E.checkCombination(state.config, { cardId: state.cardId, paymentId: state.paymentId, merchantId: m.id }, state.idx);
+        if (!c.allowed) {
+          blocked = true;
+          reason = c.note || "目前組合不支援此店家";
+        }
+      }
+      return h("button", {
+        class: "pill" + (blocked ? " blocked" : ""),
+        type: "button",
+        "data-quick-merchant": isQuick ? m.id : null,
+        title: reason || null,
+        "aria-pressed": String(state.merchantId === m.id),
+        onclick: () => chooseMerchant(m.id),
+      }, m.name, blocked && h("span", { class: "pill-tag" }, "不可用"));
+    };
+
+    const quickBox = $("merchantQuick");
+    if (quickBox) {
+      const quickPills = [
+        h("button", {
+          class: "pill",
+          type: "button",
+          "data-quick-merchant": "general",
+          "aria-pressed": String(state.merchantId === null),
+          onclick: () => chooseMerchant(null),
+        }, "一般消費（未指定店家）"),
+      ];
+      const insMerchant = state.idx.merchantById["insurance-premium"];
+      if (insMerchant) quickPills.push(makeMerchantPill(insMerchant, true));
+      quickBox.replaceChildren(...quickPills);
+    }
+
     const box = $("merchantList");
     box.replaceChildren();
     const q = state.merchantQuery;
-    const showGeneral = !state.category && E.matchesQuery("一般消費 未指定店家 其他", q);
-    if (showGeneral) {
-      box.append(h("div", { class: "pill-wrap" },
-        h("button", { class: "pill", type: "button", "aria-pressed": String(state.merchantId === null), onclick: () => chooseMerchant(null) }, "一般消費（未指定店家）")));
-    }
     const hintEl = $("merchantSearchHint");
     if (hintEl) {
       hintEl.textContent = state.merchantAutoResetMsg;
@@ -266,7 +298,8 @@
       (m) => (!state.category || m.category === state.category) &&
         E.matchesQuery([m.name].concat(m.aliases || [], catName[m.category] || "").join(" "), q)
     );
-    if (!list.length && !showGeneral) {
+    const matchesGeneral = E.matchesQuery("一般消費 未指定店家 其他", q);
+    if (!list.length) {
       if (state.category && q.trim()) {
         const allCount = cfg.merchants.filter((m) =>
           E.matchesQuery([m.name].concat(m.aliases || [], catName[m.category] || "").join(" "), q)
@@ -280,11 +313,14 @@
           return;
         }
       }
+      if (matchesGeneral && q.trim()) {
+        box.append(h("div", { class: "empty-note" }, "請直接點選上方「一般消費（未指定店家）」。"));
+        return;
+      }
       box.append(h("div", { class: "empty-note" }, cfg.merchants.length ? "找不到符合的店家。" : "尚未匯入店家資料，可使用「一般消費」。"));
       return;
     }
 
-    const checkMerchants = Boolean(state.cardId || state.paymentId);
     const groups = new Map();
     list.forEach((m) => {
       const key = catName[m.category] || "其他";
@@ -294,25 +330,7 @@
     groups.forEach((ms, title) => {
       box.append(
         h("div", { class: "group-title" }, title),
-        h("div", { class: "pill-wrap" },
-          ms.map((m) => {
-            let blocked = false;
-            let reason = "";
-            if (checkMerchants) {
-              const c = E.checkCombination(state.config, { cardId: state.cardId, paymentId: state.paymentId, merchantId: m.id }, state.idx);
-              if (!c.allowed) {
-                blocked = true;
-                reason = c.note || "目前組合不支援此店家";
-              }
-            }
-            return h("button", {
-              class: "pill" + (blocked ? " blocked" : ""),
-              type: "button",
-              title: reason || null,
-              "aria-pressed": String(state.merchantId === m.id),
-              onclick: () => chooseMerchant(m.id),
-            }, m.name, blocked && h("span", { class: "pill-tag" }, "不可用"));
-          }))
+        h("div", { class: "pill-wrap" }, ms.map((m) => makeMerchantPill(m, false)))
       );
     });
   }
