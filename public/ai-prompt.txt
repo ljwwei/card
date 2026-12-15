@@ -17,7 +17,7 @@
   "schemaVersion": 1,
   "meta": { "periodLabel": "2026 Q4", "notice": "回饋規則以各銀行與支付官方公告為準" },
   "merchantCategories": [ { "id": "convenience", "name": "超商" } ],
-  "merchants": [ { "id": "7-eleven", "name": "7-ELEVEN", "category": "convenience", "aliases": ["7-11", "小七", "統一超商"] } ],
+  "merchants": [ { "id": "7-eleven", "name": "7-ELEVEN", "category": "convenience", "aliases": ["7-11", "小七", "統一超商"], "hidden": false } ],
   "paymentMethods": [
     { "id": "linepay", "name": "LINE Pay", "note": "", "bindableCards": ["..."], "bindableNote": "", "rules": [ /* 規則，見第四節 */ ] }
   ],

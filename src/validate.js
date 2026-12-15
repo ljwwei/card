@@ -102,6 +102,7 @@ export function validateConfig(cfg) {
     if (m.category === undefined) W(p, `店家「${m.name || m.id}」沒有填 category`);
     else if (!categoryIds.has(m.category)) E(`${p}.category`, `找不到分類「${m.category}」，請先在 merchantCategories 建立`);
     if (m.aliases !== undefined && !isStrArr(m.aliases)) E(`${p}.aliases`, "必須是文字陣列");
+    if (m.hidden !== undefined && typeof m.hidden !== "boolean") E(`${p}.hidden`, "必須是 true 或 false");
   });
 
   // ---- 行動支付（先收 id，供卡片規則參照）----

@@ -238,8 +238,12 @@
 
   function renderMerchants() {
     const cfg = state.config;
+    const visibleMerchants = cfg.merchants.filter((m) => m.hidden !== true);
     const catBox = $("categoryChips");
-    const usedCats = cfg.merchantCategories.filter((c) => cfg.merchants.some((m) => m.category === c.id));
+    const usedCats = cfg.merchantCategories.filter((c) => visibleMerchants.some((m) => m.category === c.id));
+    if (state.category && !usedCats.some((c) => c.id === state.category)) {
+      state.category = "";
+    }
     catBox.replaceChildren();
     if (usedCats.length > 1) {
       catBox.append(h("button", { class: "pill", type: "button", "aria-pressed": String(state.category === ""), onclick: () => setCategory("") }, "全部"));
@@ -294,14 +298,14 @@
       hintEl.hidden = !state.merchantAutoResetMsg;
     }
 
-    const list = cfg.merchants.filter(
+    const list = visibleMerchants.filter(
       (m) => (!state.category || m.category === state.category) &&
         E.matchesQuery([m.name].concat(m.aliases || [], catName[m.category] || "").join(" "), q)
     );
     const matchesGeneral = E.matchesQuery("一般消費 未指定店家 其他", q);
     if (!list.length) {
       if (state.category && q.trim()) {
-        const allCount = cfg.merchants.filter((m) =>
+        const allCount = visibleMerchants.filter((m) =>
           E.matchesQuery([m.name].concat(m.aliases || [], catName[m.category] || "").join(" "), q)
         ).length;
         if (allCount > 0) {
@@ -317,7 +321,7 @@
         box.append(h("div", { class: "empty-note" }, "請直接點選上方「一般消費（未指定店家）」。"));
         return;
       }
-      box.append(h("div", { class: "empty-note" }, cfg.merchants.length ? "找不到符合的店家。" : "尚未匯入店家資料，可使用「一般消費」。"));
+      box.append(h("div", { class: "empty-note" }, visibleMerchants.length ? "找不到符合的店家。" : "尚未匯入店家資料，可使用「一般消費」。"));
       return;
     }
 
@@ -610,11 +614,16 @@
       if (!data || !data.ok) throw new Error((data && data.reason) || "load failed");
       if (!counted) safeSession("set", "cardCounted", "1");
       const cfg = data.config || {};
+      const merchants = (cfg.merchants || []).slice();
+      const hasAnyData = (cfg.cards && cfg.cards.length) || (cfg.paymentMethods && cfg.paymentMethods.length);
+      if (hasAnyData && !merchants.some((m) => m.id === "insurance-premium")) {
+        merchants.push({ id: "insurance-premium", name: "保費", category: "insurance", hidden: true });
+      }
       state.config = {
         meta: cfg.meta || {},
         cards: cfg.cards || [],
         paymentMethods: cfg.paymentMethods || [],
-        merchants: cfg.merchants || [],
+        merchants,
         merchantCategories: cfg.merchantCategories || [],
         paymentRestrictions: cfg.paymentRestrictions || [],
       };
