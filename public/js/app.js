@@ -584,7 +584,9 @@
     }
 
     const meta = state.config.meta || {};
-    const notice = [meta.periodLabel && `資料期別：${meta.periodLabel}`, meta.notice].filter(Boolean).join("　");
+    const [py, pm] = String(r.today || E.taiwanToday()).split("-");
+    const periodLabel = `${py} Q${Math.floor((Number(pm) - 1) / 3) + 1}`;
+    const notice = [`資料期別：${periodLabel}`, meta.notice].filter(Boolean).join("　");
     body.append(h("div", { class: "res-notice" }, notice || "實際回饋以各銀行與支付業者官方公告為準。"));
   }
 
