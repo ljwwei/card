@@ -278,6 +278,35 @@
 .layout.mode-compare #stepPay,
 .layout.mode-compare #result { display: none; }
 .layout.mode-compare #stepComparePay { display: block; }
+
+/* ---- 支付選擇版面（第一行獨立大按鈕） ---- */
+.pay-group { display: grid; gap: 10px; min-width: 0; }
+.pay-primary-row { display: grid; gap: 8px; min-width: 0; }
+.pay-primary-row.one-col { grid-template-columns: minmax(0, 1fr); }
+.pay-primary-row.two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pay-primary-btn {
+  width: 100%; min-height: 48px; padding: 8px 12px; border-radius: 12px;
+  border: 2px solid var(--border); background: var(--surface);
+  font-weight: 800; font-size: 0.98rem; justify-content: center; text-align: center;
+  min-width: 0; overflow-wrap: anywhere;
+}
+.pay-primary-btn:hover { border-color: var(--accent); }
+.pay-primary-btn[aria-pressed="true"] {
+  background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 800;
+  box-shadow: 0 4px 12px rgba(47, 91, 234, 0.25);
+}
+@media (prefers-color-scheme: dark) {
+  .pay-primary-btn[aria-pressed="true"] { color: #0e1424; }
+}
+.pay-primary-btn.blocked[aria-pressed="true"] {
+  background: var(--bad-soft); border-color: var(--bad); color: var(--bad); box-shadow: none;
+}
+.pay-group .pill[aria-pressed="true"] {
+  background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700;
+}
+@media (prefers-color-scheme: dark) {
+  .pay-group .pill[aria-pressed="true"] { color: #0e1424; }
+}
 .compare-panel { min-width: 0; }
 .compare-body { padding: 18px; min-width: 0; }
 .compare-head {

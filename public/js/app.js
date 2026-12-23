@@ -359,16 +359,17 @@
           return { allowed: true, restriction: r };
         })();
 
-    const pills = [
+    const directRow = h("div", { class: "pay-primary-row one-col" },
       h("button", {
-        class: "pill" + (directCheck.allowed ? "" : " blocked"),
+        class: "pill pay-primary-btn" + (directCheck.allowed ? "" : " blocked"),
         type: "button",
         title: directCheck.allowed ? null : directCheck.note,
         "aria-pressed": String(state.paymentId === null),
         onclick: () => choosePayment(null),
-      }, "不使用行動支付（直接刷卡）", !directCheck.allowed && h("span", { class: "pill-tag" }, "不可用")),
-    ];
+      }, "●直接刷卡", !directCheck.allowed && h("span", { class: "pill-tag" }, "不可用"))
+    );
 
+    const pills = [];
     let anyBlocked = !directCheck.allowed;
     state.config.paymentMethods.forEach((p) => {
       const check = E.checkCombination(state.config, { cardId: state.cardId, paymentId: p.id, merchantId: state.merchantId }, state.idx);
@@ -392,7 +393,7 @@
       );
     });
 
-    box.replaceChildren(...pills);
+    box.replaceChildren(directRow, pills.length > 0 && h("div", { class: "pill-wrap" }, pills));
 
     // 行動支付區塊下方補充說明（綁卡／通路限制，固定最小高度避免版面跳動）
     let noteEl = $("payInlineNote");
@@ -1021,26 +1022,29 @@
       box.replaceChildren(renderSkeleton([120, 88, 78, 92, 108, 86]));
       return;
     }
-    const items = [
-      { value: "__all__", label: "全部支付取最佳" },
-      { value: "direct", label: "直接刷卡" },
-    ].concat(state.config.paymentMethods.map((p) => ({ value: p.id, label: p.name })));
+    const primaryItems = [
+      { value: "__all__", label: "★全部支付取最佳" },
+      { value: "direct", label: "●直接刷卡" },
+    ];
+    const mkBtn = (it, isPrimary) =>
+      h("button", {
+        class: "pill" + (isPrimary ? " pay-primary-btn" : ""),
+        type: "button",
+        "data-compare-pay": it.value,
+        "aria-pressed": String(state.comparePaymentFilter === it.value),
+        onclick: () => {
+          if (state.comparePaymentFilter === it.value) return;
+          state.comparePaymentFilter = it.value;
+          renderComparePayList();
+          renderCompare();
+        },
+      }, it.label);
 
-    box.replaceChildren(
-      ...items.map((it) =>
-        h("button", {
-          class: "pill",
-          type: "button",
-          "data-compare-pay": it.value,
-          "aria-pressed": String(state.comparePaymentFilter === it.value),
-          onclick: () => {
-            if (state.comparePaymentFilter === it.value) return;
-            state.comparePaymentFilter = it.value;
-            renderComparePayList();
-            renderCompare();
-          },
-        }, it.label))
+    const primaryRow = h("div", { class: "pay-primary-row two-col" }, primaryItems.map((it) => mkBtn(it, true)));
+    const mobileRow = h("div", { class: "pill-wrap" },
+      state.config.paymentMethods.map((p) => mkBtn({ value: p.id, label: p.name }, false))
     );
+    box.replaceChildren(primaryRow, mobileRow);
   }
 
   function applyComboToCalc(cardId, paymentId, resolvedOptions) {
