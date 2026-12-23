@@ -261,6 +261,7 @@
         capReward: rule.capReward == null ? null : rule.capReward,
         capSpend: rule.capSpend == null ? null : rule.capSpend,
         capPeriod: rule.capPeriod || "",
+        group: rule.group || "",
         unit: rule.rewardUnit || "現金回饋",
         unitValue: unitValueOf(rule),
         note: rule.note || "",

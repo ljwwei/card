@@ -735,6 +735,7 @@
     if (it.limited) badges.push(h("span", { class: "badge bad" }, "限量"));
     if (it.minAmount != null) badges.push(h("span", { class: "badge" }, `單筆滿 ${money(it.minAmount)} 元`));
     if (it.validUntil) badges.push(h("span", { class: "badge" }, `至 ${it.validUntil}`));
+    if (it.conflictLabel) badges.push(h("span", { class: "badge accent" }, it.conflictLabel));
 
     const capParts = [];
     if (it.capReward != null) capParts.push(`${money(it.capReward)} ${it.unit}`);
@@ -1486,9 +1487,37 @@
       });
 
       const tags = [];
+      let annotatedOptionalItems = optionalItems;
       const optExpanded = optionalItems.length > 0 && state.compareOptExpanded.has(row.card.id);
       if (optionalItems.length) {
-        const optMax = optionalItems.reduce((s, it) => s + (hasAmount ? it.reward * it.unitValue : it.ratePercent), 0);
+        const valOf = (it) => (hasAmount ? it.reward * it.unitValue : it.ratePercent);
+        const byGroup = new Map();
+        optionalItems.forEach((it) => {
+          if (!it.group) return;
+          if (!byGroup.has(it.group)) byGroup.set(it.group, []);
+          byGroup.get(it.group).push(it);
+        });
+        const bestByGroup = new Map();
+        let optMax = 0;
+        optionalItems.forEach((it) => {
+          if (!it.group) {
+            optMax += valOf(it);
+            return;
+          }
+          if (!bestByGroup.has(it.group) || valOf(it) > valOf(bestByGroup.get(it.group))) {
+            bestByGroup.set(it.group, it);
+          }
+        });
+        bestByGroup.forEach((bestIt) => {
+          optMax += valOf(bestIt);
+        });
+        annotatedOptionalItems = optionalItems.map((it) => {
+          if (!it.group) return it;
+          const peers = (byGroup.get(it.group) || []).filter((x) => x !== it);
+          if (!peers.length) return it;
+          const peerNames = peers.map((x) => x.name).join("、");
+          return Object.assign({}, it, { conflictLabel: `與「${peerNames}」擇優` });
+        });
         const optLabel = hasAmount
           ? `尚可爭取（${optionalItems.length}項）+${money(optMax)}${optExpanded ? " ▴" : " ▾"}`
           : `尚可爭取（${optionalItems.length}項）${optExpanded ? " ▴" : " ▾"}`;
@@ -1553,7 +1582,7 @@
         mainRuleNames.length > 0 && h("div", { class: "rank-detail" }, mainRuleNames.join(" ＋ ")),
         tags.length > 0 && h("div", { class: "rank-tags" }, tags),
         optExpanded && h("div", { class: "optin-detail-list" },
-          optionalItems.map((it) => renderItem(Object.assign({}, it, { optInKey: null }), state.amount, true))),
+          annotatedOptionalItems.map((it) => renderItem(Object.assign({}, it, { optInKey: null }), state.amount, true))),
         h("div", { class: "rank-actions" }, actionChildren),
       ];
 

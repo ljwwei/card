@@ -366,7 +366,8 @@
 .rank-card.top1 .rank-val { color: var(--good); }
 .rank-rate { font-size: 0.8rem; color: var(--muted); font-weight: 700; }
 .rank-detail { margin-top: 6px; font-size: 0.82rem; color: var(--muted); line-height: 1.45; }
-.rank-tags { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.rank-tags { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.rank-tags .badge { display: inline-flex; align-items: center; line-height: 1.35; padding: 4px 10px; }
 .rank-actions {
   margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border);
   display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
