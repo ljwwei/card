@@ -377,14 +377,15 @@
           return { allowed: true, restriction: r };
         })();
 
+    const directSelected = state.paymentId === null;
     const directRow = h("div", { class: "pay-primary-row one-col" },
       h("button", {
         class: "pill pay-primary-btn" + (directCheck.allowed ? "" : " blocked"),
         type: "button",
         title: directCheck.allowed ? null : directCheck.note,
-        "aria-pressed": String(state.paymentId === null),
+        "aria-pressed": String(directSelected),
         onclick: () => choosePayment(null),
-      }, "●直接刷卡", !directCheck.allowed && h("span", { class: "pill-tag" }, "不可用"))
+      }, (directSelected ? "●" : "") + "直接刷卡", !directCheck.allowed && h("span", { class: "pill-tag" }, "不可用"))
     );
 
     const pills = [];
@@ -400,14 +401,15 @@
       let tag = "";
       if (blocked) tag = check.reasonType === "unbindable" ? "不可綁此卡" : "不可用";
       else if (check.accountOnly) tag = "限帳戶";
+      const isSelected = state.paymentId === p.id;
       pills.push(
         h("button", {
           class: "pill" + (blocked ? " blocked" : ""),
           type: "button",
           title: blocked ? check.note : (check.accountOnly && check.restriction ? E.formatRestrictionNote(check.restriction.note, null) : p.bindableNote || null),
-          "aria-pressed": String(state.paymentId === p.id),
+          "aria-pressed": String(isSelected),
           onclick: () => choosePayment(p.id),
-        }, p.name, tag && h("span", { class: "pill-tag" + (check.accountOnly && !blocked ? " warn" : "") }, tag))
+        }, (isSelected ? "●" : "") + p.name, tag && h("span", { class: "pill-tag" + (check.accountOnly && !blocked ? " warn" : "") }, tag))
       );
     });
 
@@ -470,11 +472,39 @@
 
     const catName = {};
     cfg.merchantCategories.forEach((c) => (catName[c.id] = c.name));
-    const checkMerchants = Boolean(state.cardId || state.paymentId);
+    const isCompareMode = state.mode === "compare";
+    const cmpFilter = state.comparePaymentFilter || "__all__";
+    const cmpHeldIds = isCompareMode ? getHeldCardIds() : [];
     const makeMerchantPill = (m, isQuick) => {
       let blocked = false;
       let reason = "";
-      if (checkMerchants) {
+      if (isCompareMode) {
+        if (cmpFilter !== "__all__") {
+          const cmpPid = cmpFilter === "direct" ? null : cmpFilter;
+          if (cmpHeldIds.length > 0) {
+            let anyAllowed = false;
+            let firstNote = "";
+            for (const cid of cmpHeldIds) {
+              const c = E.checkCombination(state.config, { cardId: cid, paymentId: cmpPid, merchantId: m.id }, state.idx);
+              if (c.allowed) {
+                anyAllowed = true;
+                break;
+              }
+              if (!firstNote) firstNote = c.note || "目前組合不支援此店家";
+            }
+            if (!anyAllowed) {
+              blocked = true;
+              reason = firstNote;
+            }
+          } else {
+            const c = E.checkCombination(state.config, { cardId: null, paymentId: cmpPid, merchantId: m.id }, state.idx);
+            if (!c.allowed) {
+              blocked = true;
+              reason = c.note || "目前支付不支援此店家";
+            }
+          }
+        }
+      } else if (state.cardId || state.paymentId) {
         const c = E.checkCombination(state.config, { cardId: state.cardId, paymentId: state.paymentId, merchantId: m.id }, state.idx);
         if (!c.allowed) {
           blocked = true;
@@ -1085,38 +1115,44 @@
       return;
     }
     const primaryItems = [
-      { value: "__all__", label: "★全部支付取最佳" },
-      { value: "direct", label: "●直接刷卡" },
+      { value: "__all__", label: "★全部支付取最佳", isAll: true },
+      { value: "direct", label: "直接刷卡", isAll: false },
     ];
-    const mkBtn = (it, isPrimary) =>
-      h("button", {
+    const mkBtn = (it, isPrimary) => {
+      const isSelected = state.comparePaymentFilter === it.value;
+      const text = it.isAll ? it.label : (isSelected ? "●" : "") + it.label;
+      return h("button", {
         class: "pill" + (isPrimary ? " pay-primary-btn" : ""),
         type: "button",
         "data-compare-pay": it.value,
-        "aria-pressed": String(state.comparePaymentFilter === it.value),
+        "aria-pressed": String(isSelected),
         onclick: () => {
           if (state.comparePaymentFilter === it.value) return;
           state.comparePaymentFilter = it.value;
           renderComparePayList();
+          renderMerchants();
           renderCompare();
         },
-      }, it.label);
+      }, text);
+    };
 
     const primaryRow = h("div", { class: "pay-primary-row two-col" }, primaryItems.map((it) => mkBtn(it, true)));
     const mobileRow = h("div", { class: "pill-wrap" },
-      state.config.paymentMethods.map((p) => mkBtn({ value: p.id, label: p.name }, false))
+      state.config.paymentMethods.map((p) => mkBtn({ value: p.id, label: p.name, isAll: false }, false))
     );
     box.replaceChildren(primaryRow, mobileRow);
   }
 
   function applyComboToCalc(cardId, paymentId, resolvedOptions) {
-    // 保留 compare 目前狀態，並把此次套用的店家／金額寫入 calc 狀態
+    // 保留 compare 目前狀態，並把此次套用的店家／搜尋名稱／金額寫入 calc 狀態
     saveModeSnapshot("compare");
     const cmpSnap = state.modeState.compare;
+    const transferMerchant = cmpSnap.merchantId ? state.idx.merchantById[cmpSnap.merchantId] : null;
     state.modeState.calc = Object.assign(defaultModeSnapshot(), {
       merchantId: cmpSnap.merchantId,
+      merchantQuery: transferMerchant ? transferMerchant.name : "",
       amount: cmpSnap.amount,
-      amountRaw: cmpSnap.amount ? cmpSnap.amount.toLocaleString("en-US") : "",
+      amountRaw: cmpSnap.amountRaw || (cmpSnap.amount ? cmpSnap.amount.toLocaleString("en-US") : ""),
       amountError: "",
     });
     state.cardId = cardId;
@@ -1348,6 +1384,11 @@
       let firstBlockedNote = "";
 
       payCandidates.forEach((pid) => {
+        const compat = E.checkCombination(state.config, { cardId: card.id, paymentId: pid, merchantId: state.merchantId }, state.idx);
+        if (!compat.allowed) {
+          if (!firstBlockedNote) firstBlockedNote = compat.note || compat.title;
+          return;
+        }
         const payLabel = pid ? (state.idx.payById[pid] ? state.idx.payById[pid].name : pid) : "直接刷卡";
         planTrials.forEach((planTrial) => {
           const trialOpts = planTrial
