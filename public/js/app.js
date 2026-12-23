@@ -209,7 +209,9 @@
                 reason = allowed.bindableNote || "所選行動支付無法綁定此卡";
                 tag = "不可綁";
               } else {
-                reason = (allowed.restriction && allowed.restriction.note) || "所選店家／支付不支援此卡";
+                reason = (allowed.restriction && allowed.restriction.note)
+                  ? E.formatRestrictionNote(allowed.restriction.note, c)
+                  : "所選店家／支付不支援此卡";
                 tag = "不可用";
               }
             }
@@ -383,7 +385,7 @@
         h("button", {
           class: "pill" + (blocked ? " blocked" : ""),
           type: "button",
-          title: blocked ? check.note : (check.accountOnly && check.restriction ? check.restriction.note : p.bindableNote || null),
+          title: blocked ? check.note : (check.accountOnly && check.restriction ? E.formatRestrictionNote(check.restriction.note, null) : p.bindableNote || null),
           "aria-pressed": String(state.paymentId === p.id),
           onclick: () => choosePayment(p.id),
         }, p.name, tag && h("span", { class: "pill-tag" + (check.accountOnly && !blocked ? " warn" : "") }, tag))
@@ -405,8 +407,7 @@
     if (!selCheck.allowed && selCheck.note) {
       noteEl.append(h("div", { class: "inline-note bad" }, "🚫 " + selCheck.note));
     } else if (selRestriction && selRestriction.note) {
-      const curCard = state.cardId ? state.idx.cardById[state.cardId] : null;
-      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + E.formatRestrictionNote(selRestriction.note, curCard)));
+      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + E.formatRestrictionNote(selRestriction.note, null)));
     } else if (selPm && selPm.bindableNote) {
       noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + selPm.bindableNote));
     } else if (anyBlocked) {

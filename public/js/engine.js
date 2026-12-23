@@ -169,18 +169,29 @@
     let s = String(rawNote || "").trim();
     if (!s) return "";
     const isHsbc = Boolean(card && /滙豐|匯豐|hsbc/i.test(`${card.bank || ""} ${card.id || ""}`));
-    if (!isHsbc) {
-      s = s
+    if (!card) {
+      return s
         .replace(/[；;、,，\s]*滙豐不在名單/g, "")
         .replace(/[；;、,，\s]*滙豐可綁[^；。]*不支援/g, "")
         .replace(/、\s*滙豐不可用/g, "")
         .replace(/[；;]\s*滙豐不可用/g, "")
         .trim();
     }
-    if (card && /不可用|不收|不支援|不在名單/.test(s) === false && s.length > 0) {
+    if (!isHsbc) {
+      const bankShort = String(card.bank || "").replace(/商業銀行|銀行/g, "").trim() || card.bank || "此銀行";
+      if (/滙豐不在名單/.test(s)) {
+        s = s.replace(/滙豐不在名單/g, `${bankShort}不在名單`);
+      }
+      s = s
+        .replace(/[；;、,，\s]*滙豐可綁[^；。]*不支援/g, "")
+        .replace(/、\s*滙豐不可用/g, "")
+        .replace(/[；;]\s*滙豐不可用/g, "")
+        .trim();
+    }
+    if (/不可用|不收|不支援|不在名單/.test(s) === false && s.length > 0) {
       return `「${card.bank} ${card.name}」不支援此組合。${s}`;
     }
-    return card ? `「${card.bank} ${card.name}」不在支援名單內。${s}` : s;
+    return `「${card.bank} ${card.name}」不在支援名單內。${s}`;
   }
 
   function resolveOptions(card, selected) {
@@ -432,7 +443,9 @@
 
     const compat = checkCombination(config, { cardId: card ? card.id : null, paymentId: pay ? pay.id : null, merchantId: merchant.id }, idx);
     base.bindableNote = compat.bindableNote || "";
-    if (compat.restriction && compat.restriction.note) base.restrictionNote = compat.restriction.note;
+    if (compat.restriction && compat.restriction.note) {
+      base.restrictionNote = formatRestrictionNote(compat.restriction.note, compat.allowed ? null : card);
+    }
     if (!compat.allowed) {
       base.mode = card && pay ? "card+payment" : card ? "card" : "payment";
       base.blocked = {
