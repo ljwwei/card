@@ -127,11 +127,12 @@
           };
         }
         if (!restriction.allowedCards.includes(cardId)) {
+          const curCard = map.cardById[cardId] || null;
           return {
             allowed: false,
             reasonType: "restriction-card",
             title: paymentId ? "此店家使用此支付不支援該信用卡" : "此店家直接刷卡不支援該信用卡",
-            note: restriction.note || "此店家搭配此支付方式不支援此張信用卡",
+            note: restriction.note ? formatRestrictionNote(restriction.note, curCard) : "此店家搭配此支付方式不支援此張信用卡",
             allowedCardIds: info.allowedCardIds,
             restriction,
             bindableNote: info.bindableNote,
@@ -162,6 +163,24 @@
     }
 
     return { allowed: true, restriction: null, allowedCardIds: info.allowedCardIds, bindableNote: "" };
+  }
+
+  function formatRestrictionNote(rawNote, card) {
+    let s = String(rawNote || "").trim();
+    if (!s) return "";
+    const isHsbc = Boolean(card && /滙豐|匯豐|hsbc/i.test(`${card.bank || ""} ${card.id || ""}`));
+    if (!isHsbc) {
+      s = s
+        .replace(/[；;、,，\s]*滙豐不在名單/g, "")
+        .replace(/[；;、,，\s]*滙豐可綁[^；。]*不支援/g, "")
+        .replace(/、\s*滙豐不可用/g, "")
+        .replace(/[；;]\s*滙豐不可用/g, "")
+        .trim();
+    }
+    if (card && /不可用|不收|不支援|不在名單/.test(s) === false && s.length > 0) {
+      return `「${card.bank} ${card.name}」不支援此組合。${s}`;
+    }
+    return card ? `「${card.bank} ${card.name}」不在支援名單內。${s}` : s;
   }
 
   function resolveOptions(card, selected) {
@@ -261,6 +280,16 @@
       return side;
     }
 
+    const isCardOptionOptedIn = (r) => {
+      const co = r && r.when && r.when.cardOptions;
+      if (!co || !ctx.options) return false;
+      for (const k of ["lpcoupon", "inscoupon", "insbonus"]) {
+        const vals = toArr(co[k]);
+        if (vals && vals.includes("yes") && ctx.options[k] === "yes") return true;
+      }
+      return false;
+    };
+
     const useOptIn = ctx.optInKeys != null;
     const optInSet = useOptIn ? (ctx.optInKeys instanceof Set ? ctx.optInKeys : new Set(ctx.optInKeys)) : null;
     const scopeId = ctx.scopeId || "";
@@ -268,7 +297,7 @@
     const optionalMatched = [];
     matched.forEach((r) => {
       if (r.mode === "exclude") return;
-      if (useOptIn && needsOptIn(r) && !optInSet.has(ruleOptInKey(scopeId, r))) {
+      if (useOptIn && needsOptIn(r) && !isCardOptionOptedIn(r) && !optInSet.has(ruleOptInKey(scopeId, r))) {
         optionalMatched.push(r);
       } else {
         activeMatched.push(r);
@@ -276,7 +305,7 @@
     });
 
     const optMeta = (r) => {
-      if (!useOptIn || !needsOptIn(r)) return null;
+      if (!useOptIn || !needsOptIn(r) || isCardOptionOptedIn(r)) return null;
       const key = ruleOptInKey(scopeId, r);
       return { optInKey: key, optedIn: optInSet.has(key) };
     };
@@ -370,9 +399,15 @@
       restrictionNote: "",
       bindableNote: "",
       holidayNote: "",
+      couponNote: "",
     };
     const options = card ? resolveOptions(card, input.options) : {};
     base.options = options;
+
+    // 台新 Richart 領券加碼需 LEVEL2（台新帳戶自動扣繳）
+    if (card && card.id === "taishin-richart" && options.lpcoupon === "yes" && options.level !== "level2") {
+      base.couponNote = "LINE Pay 領券加碼需 LEVEL2（台新帳戶自動扣繳），目前 LEVEL1 不適用。";
+    }
 
     // 台新 Richart 假日刷：預設依台灣日期（週六日＝假日），平日僅計一般消費基本回饋 0.3%
     let effectiveCardRules = card ? card.rules : [];
@@ -613,6 +648,7 @@
     ruleOptInKey,
     computeSide,
     getRestriction,
+    formatRestrictionNote,
     getAllowedCards,
     checkCombination,
     GENERAL,

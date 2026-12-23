@@ -150,10 +150,14 @@
       $("cardList").insertAdjacentElement("afterend", noteEl);
     }
     noteEl.replaceChildren();
+    const curCard = state.cardId ? state.idx.cardById[state.cardId] : null;
     if (allowed.restriction && allowed.restriction.note && (allowed.restrictionEmpty || allowed.allowedCardIds.length < cards.length)) {
+      const noteText = allowed.restrictionEmpty
+        ? allowed.restriction.note
+        : E.formatRestrictionNote(allowed.restriction.note, curCard && !allowed.allowedSet.has(curCard.id) ? curCard : null);
       noteEl.append(
         h("div", { class: "inline-note" + (allowed.restrictionEmpty ? " bad" : " warn") },
-          (allowed.restrictionEmpty ? "🚫 " : "⚠️ ") + allowed.restriction.note)
+          (allowed.restrictionEmpty ? "🚫 " : "⚠️ ") + noteText)
       );
     } else if (state.paymentId && allowed.bindableNote && allowed.bindableSet && allowed.bindableSet.size < cards.length) {
       noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + allowed.bindableNote));
@@ -170,8 +174,21 @@
       const saved = state.cardOptionsMap[id] || {};
       state.options = card ? E.resolveOptions(card, saved) : {};
       state.cardOptionsMap[id] = Object.assign({}, state.options);
+      // 切卡後若原本選的行動支付不可綁定新卡，立即切回直接刷卡避免殘留
+      if (state.paymentId) {
+        const pmCheck = E.checkCombination(state.config, { cardId: id, paymentId: state.paymentId, merchantId: null }, state.idx);
+        if (!pmCheck.allowed && pmCheck.reasonType === "unbindable") {
+          state.paymentId = null;
+        }
+      }
     } else {
       state.options = {};
+    }
+    // 切卡可保留店家，但搜尋框文字若與實際選定店家不一致則清空
+    if (state.merchantQuery.trim()) {
+      const curM = state.merchantId ? state.idx.merchantById[state.merchantId] : null;
+      const matchesCur = curM && E.matchesQuery([curM.name].concat(curM.aliases || []).join(" "), state.merchantQuery);
+      if (!matchesCur) clearMerchantSearch(false);
     }
     rerenderAll();
   }
@@ -182,6 +199,7 @@
     const card = state.cardId ? state.idx.cardById[state.cardId] : null;
     if (!card) return;
     const isRichartHoliday = card.id === "taishin-richart" && state.options.scheme === "jiari";
+    const isRichartLv1Coupon = card.id === "taishin-richart" && state.options.lpcoupon === "yes" && state.options.level !== "level2";
     if ((card.options && card.options.length) || isRichartHoliday) {
       const rows = (card.options || []).map((opt) =>
         h("div", {},
@@ -199,6 +217,12 @@
                 },
               }, ch.label))))
       );
+      if (isRichartLv1Coupon) {
+        rows.push(
+          h("div", { class: "inline-note warn", style: "margin-top:0" },
+            "⚠️ LINE Pay 領券加碼需 LEVEL2（台新帳戶自動扣繳），目前 LEVEL1 不適用。")
+        );
+      }
       if (isRichartHoliday) {
         const autoHoliday = E.isTaiwanWeekend(E.taiwanToday());
         const currentHoliday = state.isHoliday !== null ? state.isHoliday : autoHoliday;
@@ -264,6 +288,10 @@
     let anyBlocked = !directCheck.allowed;
     state.config.paymentMethods.forEach((p) => {
       const check = E.checkCombination(state.config, { cardId: state.cardId, paymentId: p.id, merchantId: state.merchantId }, state.idx);
+      // 選卡時依 bindableCards 過濾，不保留前卡專屬的行動支付
+      if (state.cardId && !check.allowed && check.reasonType === "unbindable") {
+        return;
+      }
       const blocked = !check.allowed;
       if (blocked) anyBlocked = true;
       let tag = "";
@@ -295,7 +323,8 @@
     if (!selCheck.allowed && selCheck.note) {
       noteEl.append(h("div", { class: "inline-note bad" }, "🚫 " + selCheck.note));
     } else if (selRestriction && selRestriction.note) {
-      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + selRestriction.note));
+      const curCard = state.cardId ? state.idx.cardById[state.cardId] : null;
+      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + E.formatRestrictionNote(selRestriction.note, curCard)));
     } else if (selPm && selPm.bindableNote) {
       noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + selPm.bindableNote));
     } else if (anyBlocked) {
@@ -304,6 +333,8 @@
   }
 
   function choosePayment(id) {
+    // 防止快速連點不小心取消已選的行動支付
+    if (id !== null && id === state.paymentId) return;
     state.paymentId = id;
     state.merchantAutoResetMsg = "";
     rerenderAll();
@@ -359,18 +390,24 @@
     };
 
     if (quickBox) {
-      const quickPills = [
-        h("button", {
-          class: "pill",
-          type: "button",
-          "data-quick-merchant": "general",
-          "aria-pressed": String(state.merchantId === null),
-          onclick: () => chooseMerchant(null),
-        }, "一般消費（未指定店家）"),
-      ];
-      const insMerchant = state.idx.merchantById["insurance-premium"];
-      if (insMerchant) quickPills.push(makeMerchantPill(insMerchant, true));
-      quickBox.replaceChildren(...quickPills);
+      const searching = Boolean(state.merchantQuery.trim());
+      quickBox.hidden = searching;
+      if (searching) {
+        quickBox.replaceChildren();
+      } else {
+        const quickPills = [
+          h("button", {
+            class: "pill",
+            type: "button",
+            "data-quick-merchant": "general",
+            "aria-pressed": String(state.merchantId === null),
+            onclick: () => chooseMerchant(null),
+          }, "一般消費（未指定店家）"),
+        ];
+        const insMerchant = state.idx.merchantById["insurance-premium"];
+        if (insMerchant) quickPills.push(makeMerchantPill(insMerchant, true));
+        quickBox.replaceChildren(...quickPills);
+      }
     }
 
     box.replaceChildren();
@@ -514,6 +551,13 @@
   function initAmount() {
     const input = $("amount");
     input.addEventListener("input", () => {
+      const raw = String(input.value || "").trim();
+      if (!raw || raw === "-") {
+        state.amount = 0;
+        applyAmountValidity(input, "");
+        renderResult();
+        return;
+      }
       const parsed = parseAmountInput(input.value);
       state.amount = parsed.valid ? parsed.value : 0;
       applyAmountValidity(input, parsed.error);
@@ -521,9 +565,11 @@
     });
     input.addEventListener("blur", () => {
       const parsed = parseAmountInput(input.value);
+      applyAmountValidity(input, parsed.error);
       if (parsed.valid && parsed.value > 0) {
         input.value = parsed.value.toLocaleString("en-US");
       }
+      renderResult();
     });
     const q = $("quick");
     [100, 500, 1000, 3000, 5000, 10000, 30000].forEach((v) =>
@@ -569,14 +615,17 @@
           h("span", {}, isOptional ? "已登錄／符合資格（勾選後計入總額）" : "已登錄／符合資格（已計入總額）"))
       : null;
 
+    const calcText = amount > 0
+      ? (it.reward === 0 && it.ratePercent > 0
+          ? `${isOptional ? "有機會再得：" : ""}${spendFmt(it.spend)} 元 × ${pct(it.ratePercent)} → 未達 1 ${it.unit}`
+          : `${isOptional ? "有機會再得：" : ""}${spendFmt(it.spend)} 元 × ${pct(it.ratePercent)} = ${money(it.reward)} ${it.unit}`)
+      : `回饋單位：${it.unit}`;
+
     return h("div", { class: "item" + (it.fallback ? " fallback" : "") + (isOptional ? " optional" : "") },
       h("div", { class: "item-top" },
         h("div", { class: "item-name" }, it.name),
         h("div", { class: "item-rate" }, (isOptional ? "+" : "") + pct(it.ratePercent))),
-      h("div", { class: "item-calc" },
-        amount > 0
-          ? `${isOptional ? "有機會再得：" : ""}${spendFmt(it.spend)} 元 × ${pct(it.ratePercent)} = ${money(it.reward)} ${it.unit}`
-          : `回饋單位：${it.unit}`),
+      h("div", { class: "item-calc" }, calcText),
       h("div", { class: "item-badges" }, badges),
       capLine && h("div", { class: "item-note" }, capLine),
       it.note && h("div", { class: "item-note" }, it.note),
@@ -706,15 +755,23 @@
     }
 
     const hasAmount = r.amount > 0;
-    const bigText = hasAmount ? `NT$ ${money(r.totalValue)}` : pct(r.effectiveRate);
+    const belowOnePoint = hasAmount && r.totalValue === 0 && r.nominalRate > 0;
+    const bigText = hasAmount
+      ? (belowOnePoint ? "未達 1 點" : `NT$ ${money(r.totalValue)}`)
+      : pct(r.effectiveRate);
+    const rateText = belowOnePoint
+      ? `名目 ${pct(r.nominalRate)}`
+      : `合計約 ${pct(r.effectiveRate)}`;
     $("handleMain").textContent = state.amountError
       ? "金額格式有誤"
       : hasAmount
-        ? `預估回饋 NT$ ${money(r.totalValue)}（${pct(r.effectiveRate)}）`
+        ? (belowOnePoint ? `未達 1 點（名目 ${pct(r.nominalRate)}）` : `預估回饋 NT$ ${money(r.totalValue)}（${pct(r.effectiveRate)}）`)
         : `回饋率 ${pct(r.effectiveRate)}`;
     $("handleSub").textContent = `${MODE_TEXT[r.mode]}・${r.merchant.name}`;
 
-    let subText = hasAmount ? "預估回饋（點數依設定折合現金）" : "合計回饋率；輸入消費金額後可試算實際回饋";
+    let subText = hasAmount
+      ? (belowOnePoint ? "本筆金額依取整規則未達 1 點門檻（非 0% 回饋）" : "預估回饋（點數依設定折合現金）")
+      : "合計回饋率；輸入消費金額後可試算實際回饋";
     if (r.mode === "payment" && r.bestScenario) {
       const bestSummary = hasAmount
         ? `NT$ ${money(r.bestScenario.totalValue)}（實質 ${pct(r.bestScenario.effectiveRate)}）`
@@ -727,8 +784,9 @@
       state.amountError && h("div", { class: "inline-note bad", style: "margin-top:8px" }, `⚠️ ${state.amountError}（目前僅顯示回饋率）`),
       h("div", { class: "res-total" },
         h("span", { class: "big" }, bigText),
-        hasAmount && h("span", { class: "rate" }, `合計約 ${pct(r.effectiveRate)}`)),
+        hasAmount && h("span", { class: "rate" }, rateText)),
       h("div", { class: "res-sub" }, subText),
+      r.couponNote && h("div", { class: "inline-note warn", style: "margin-top:10px" }, "⚠️ " + r.couponNote),
       r.holidayNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ " + r.holidayNote),
       r.restrictionNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ 使用條件：" + r.restrictionNote)
     );
