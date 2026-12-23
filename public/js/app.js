@@ -104,6 +104,8 @@
     myCards: loadMyCards(),
     myCardsQuery: "",
     compareExpanded: new Set(),
+    compareOptExpanded: new Set(),
+    calcOptExpanded: new Set(),
     compareLimit: COMPARE_BATCH,
     cardId: null,
     noCard: false,
@@ -770,7 +772,7 @@
     );
   }
 
-  function renderSide(side, amount) {
+  function renderSide(side, amount, expandKey) {
     if (side.excluded) {
       return h("div", { class: "excl-note" }, `此情境不計回饋：${side.excluded.name}${side.excluded.note ? "（" + side.excluded.note + "）" : ""}`);
     }
@@ -781,10 +783,24 @@
       side.items.forEach((it) => out.push(renderItem(it, amount, false)));
     }
     if (side.optionalItems && side.optionalItems.length) {
+      const key = expandKey || "default";
+      const isExpanded = state.calcOptExpanded.has(key);
+      const count = side.optionalItems.length;
       out.push(
         h("div", { class: "optin-section" },
-          h("div", { class: "optin-title" }, "另有機會獲得（未計入總額，勾選後計入）"),
-          side.optionalItems.map((it) => renderItem(it, amount, true)))
+          h("button", {
+            class: "optin-expand-btn",
+            type: "button",
+            "data-calc-opt-toggle": key,
+            "aria-expanded": String(isExpanded),
+            onclick: () => {
+              if (state.calcOptExpanded.has(key)) state.calcOptExpanded.delete(key);
+              else state.calcOptExpanded.add(key);
+              renderResult();
+            },
+          }, `尚可爭取（${count}項，未計入總額）${isExpanded ? " ▴" : " ▾"}`),
+          isExpanded && h("div", { class: "optin-detail-list" },
+            side.optionalItems.map((it) => renderItem(it, amount, true))))
       );
     }
     return out;
@@ -937,7 +953,7 @@
               h("span", { class: "title" }, s.label, s.isBest && h("span", { class: "badge good", style: "margin-left:6px" }, "回饋最高")),
               h("span", { class: "comp-sum" }, hasAmount ? `約 NT$ ${money(s.totalValue)}（${capped ? "實質 " : ""}${pct(s.effectiveRate)}）` : pct(s.nominalRate))),
             h("div", { class: "desc" }, s.desc),
-            renderSide(s.side, r.amount))
+            renderSide(s.side, r.amount, `s:${r.payment ? r.payment.id : ""}:${r.merchant.id}:${s.key}`))
         );
       });
     } else {
@@ -947,7 +963,7 @@
             h("div", { class: "comp-head" },
               h("div", {}, h("h3", {}, c.title), h("div", { class: "sub" }, c.subtitle)),
               h("div", { class: "comp-sum" }, hasAmount ? `約 NT$ ${money(c.side.value)}` : pct(c.side.nominalRate))),
-            renderSide(c.side, r.amount))
+            renderSide(c.side, r.amount, `c:${r.card ? r.card.id : ""}:${r.payment ? r.payment.id : "direct"}:${r.merchant.id}:${c.role}`))
         );
       });
     }
@@ -1470,12 +1486,25 @@
       });
 
       const tags = [];
+      const optExpanded = optionalItems.length > 0 && state.compareOptExpanded.has(row.card.id);
       if (optionalItems.length) {
         const optMax = optionalItems.reduce((s, it) => s + (hasAmount ? it.reward * it.unitValue : it.ratePercent), 0);
         const optLabel = hasAmount
-          ? `尚可爭取 +${money(optMax)}（需登錄／限量）`
-          : `尚可爭取（${optionalItems.length} 項需登錄／限量）`;
-        tags.push(h("span", { class: "badge warn" }, optLabel));
+          ? `尚可爭取（${optionalItems.length}項）+${money(optMax)}${optExpanded ? " ▴" : " ▾"}`
+          : `尚可爭取（${optionalItems.length}項）${optExpanded ? " ▴" : " ▾"}`;
+        tags.push(
+          h("button", {
+            class: "optin-expand-btn",
+            type: "button",
+            "data-compare-opt-toggle": row.card.id,
+            "aria-expanded": String(optExpanded),
+            onclick: () => {
+              if (state.compareOptExpanded.has(row.card.id)) state.compareOptExpanded.delete(row.card.id);
+              else state.compareOptExpanded.add(row.card.id);
+              renderCompare();
+            },
+          }, optLabel)
+        );
       }
       if ((r.tips || []).some((t) => t.type === "better")) {
         tags.push(h("span", { class: "badge good" }, "帳戶付款更優惠"));
@@ -1523,6 +1552,8 @@
             h("div", { class: "rank-rate" }, rateText))),
         mainRuleNames.length > 0 && h("div", { class: "rank-detail" }, mainRuleNames.join(" ＋ ")),
         tags.length > 0 && h("div", { class: "rank-tags" }, tags),
+        optExpanded && h("div", { class: "optin-detail-list" },
+          optionalItems.map((it) => renderItem(Object.assign({}, it, { optInKey: null }), state.amount, true))),
         h("div", { class: "rank-actions" }, actionChildren),
       ];
 

@@ -193,6 +193,22 @@
 .optin-toggle input[type="checkbox"] {
   width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer;
 }
+.optin-expand-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(161, 92, 0, 0.35);
+  background: var(--warn-soft); color: var(--warn);
+  font-size: 0.78rem; font-weight: 700; line-height: 1.35; cursor: pointer;
+  max-width: 100%; text-align: left;
+}
+.optin-expand-btn:hover { border-color: var(--warn); }
+.optin-expand-btn:focus-visible { outline: 2px solid var(--warn); outline-offset: 1px; }
+.optin-detail-list {
+  margin-top: 8px; display: grid; gap: 8px;
+}
+.optin-detail-list .item.optional {
+  margin-top: 0; background: var(--surface); border: 1px dashed rgba(161, 92, 0, 0.38);
+  overflow-wrap: anywhere;
+}
 
 .tips { display: grid; gap: 10px; margin-top: 16px; }
 .tip { padding: 10px 12px; border-radius: 10px; border-left: 4px solid var(--accent); background: var(--accent-soft); font-size: 0.92rem; }
