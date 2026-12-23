@@ -451,7 +451,7 @@
       );
     });
 
-    box.replaceChildren(directRow, pills.length > 0 && h("div", { class: "pill-wrap" }, pills));
+    box.replaceChildren(...[directRow, pills.length > 0 && h("div", { class: "pill-wrap" }, pills)].filter(Boolean));
 
     // 行動支付區塊下方補充說明（綁卡／通路限制，固定最小高度避免版面跳動）
     let noteEl = $("payInlineNote");
@@ -1028,19 +1028,21 @@
     }
 
     body.append(
-      h("div", { class: "res-mode" }, `${MODE_TEXT[r.mode]}・${r.merchant.name}`),
-      state.amountError && h("div", { class: "inline-note bad", style: "margin-top:8px" }, `⚠️ ${state.amountError}（目前僅顯示回饋率）`),
-      h("div", { class: "res-total" },
-        h("span", { class: "big" }, bigText),
-        hasAmount && h("span", { class: "rate" }, rateText)),
-      h("div", { class: "res-sub" }, subText),
-      r.card && r.card.id === "cathay-cube" && r.options && r.options.plan === "birthday" &&
-        h("div", { class: "inline-note warn", style: "margin-top:10px" }, "⚠️ 慶生月限定：須為持卡人生日當月且已切換「慶生月」方案。"),
-      r.card && r.card.id === "cathay-cube" && r.options && r.options.plan === "jcb-winter" &&
-        h("div", { class: "inline-note warn", style: "margin-top:10px" }, "⚠️ 期間限定：須持 JCB 卡且已切換「JCB冬日遊」方案。"),
-      r.couponNote && h("div", { class: "inline-note warn", style: "margin-top:10px" }, "⚠️ " + r.couponNote),
-      r.holidayNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ " + r.holidayNote),
-      r.restrictionNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ 使用條件：" + sanitizePublicText(r.restrictionNote))
+      ...[
+        h("div", { class: "res-mode" }, `${MODE_TEXT[r.mode]}・${r.merchant.name}`),
+        state.amountError && h("div", { class: "inline-note bad", style: "margin-top:8px" }, `⚠️ ${state.amountError}（目前僅顯示回饋率）`),
+        h("div", { class: "res-total" },
+          h("span", { class: "big" }, bigText),
+          hasAmount && h("span", { class: "rate" }, rateText)),
+        h("div", { class: "res-sub" }, subText),
+        r.card && r.card.id === "cathay-cube" && r.options && r.options.plan === "birthday" &&
+          h("div", { class: "inline-note warn", style: "margin-top:10px" }, "⚠️ 慶生月限定：須為持卡人生日當月且已切換「慶生月」方案。"),
+        r.card && r.card.id === "cathay-cube" && r.options && r.options.plan === "jcb-winter" &&
+          h("div", { class: "inline-note warn", style: "margin-top:10px" }, "⚠️ 期間限定：須持 JCB 卡且已切換「JCB冬日遊」方案。"),
+        r.couponNote && h("div", { class: "inline-note warn", style: "margin-top:10px" }, "⚠️ " + r.couponNote),
+        r.holidayNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ " + r.holidayNote),
+        r.restrictionNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ 使用條件：" + sanitizePublicText(r.restrictionNote)),
+      ].filter(Boolean)
     );
 
     if (r.mode === "payment") {
