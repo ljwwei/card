@@ -52,7 +52,7 @@
 
       <section class="step panel" id="stepComparePay" hidden>
         <h2><span class="num">2</span>支付方式</h2>
-        <p class="hint">選「★全部支付取最佳」自動比較所有可用支付，或指定單一支付排行。</p>
+        <p class="hint">選「★全部支付取最佳」自動比較所有支付（不受理者已標示），或指定單一支付排行。</p>
         <div class="pay-group" id="comparePayList"></div>
       </section>
 
@@ -101,9 +101,14 @@
     </div>
   </div>
 
-  <footer class="site-footer">
-    <span>資料更新日期：<b id="updatedDate">—</b></span>
-    <span>累計瀏覽人次：<b id="visitCount">載入中…</b></span>
+  <footer class="site-footer" id="siteFooter">
+    <p class="footer-disclaimer" id="footerDisclaimer">本網站為非官方試算工具，實際回饋以各銀行與支付業者官方公告為準。</p>
+    <div class="footer-meta">
+      <span>資料更新日期：<b id="updatedDate">—</b></span>
+      <span>資料版本：<b id="dataVersion">—</b></span>
+      <a class="footer-link" href="https://github.com/ljwwei/card/issues" target="_blank" rel="noopener">錯誤回報</a>
+    </div>
+    <p class="footer-privacy">隱私說明：「我的卡片」設定僅存於本機瀏覽器，不會上傳伺服器。</p>
   </footer>
 
   <script src="/js/engine.js"></script>

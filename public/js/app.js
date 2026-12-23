@@ -28,6 +28,40 @@
   const COMPARE_BATCH = 20;
   const MY_CARDS_KEY = "card-rewards-my-cards-v1";
 
+  function sanitizePublicText(text) {
+    let s = String(text || "").trim();
+    if (!s) return "";
+    s = s.replace(/防呆[：:][\s\S]*$/g, "");
+    s = s.replace(/[；;、,，\s]*見\s*paymentRestrictions/gi, "");
+    s = s.replace(/paymentMethods\.bindableCards|bindableCards|paymentRestrictions|allowedCards|limited\s*=\s*true|\blimited\b/gi, "");
+    s = s.replace(/未確認細節已寫於各卡\/支付\s*note。?/gi, "未確認細節請參閱各卡／支付說明。");
+    s = s.replace(/各卡\/支付\s*note/gi, "各卡／支付說明");
+    s = s.replace(/\bnote\b/gi, "說明");
+    s = s.replace(/前端顯示紅色「限量」標籤[。.]?/g, "");
+    s = s.replace(/前端/g, "");
+    s = s.replace(/[；;、,，]\s*([；;。])/g, "$1");
+    s = s.replace(/[；;、,，\s]+$/g, "");
+    return s.trim();
+  }
+
+  function extractWeekdayTags(names) {
+    const tags = [];
+    const seen = new Set();
+    const re = /(週[一二三四五六日]+|偶數日)/g;
+    (names || []).forEach((name) => {
+      const m = String(name || "").match(re);
+      if (!m) return;
+      m.forEach((tok) => {
+        const label = tok === "偶數日" ? "限偶數日" : `限${tok}`;
+        if (!seen.has(label)) {
+          seen.add(label);
+          tags.push(label);
+        }
+      });
+    });
+    return tags;
+  }
+
   function isSwitchablePlanOption(card, opt) {
     if (!card || !opt) return false;
     if (card.id === "cathay-cube" && opt.key === "plan") return true;
@@ -261,10 +295,10 @@
         : E.formatRestrictionNote(allowed.restriction.note, curCard && !allowed.allowedSet.has(curCard.id) ? curCard : null);
       noteEl.append(
         h("div", { class: "inline-note" + (allowed.restrictionEmpty ? " bad" : " warn") },
-          (allowed.restrictionEmpty ? "🚫 " : "⚠️ ") + noteText)
+          (allowed.restrictionEmpty ? "🚫 " : "⚠️ ") + sanitizePublicText(noteText))
       );
     } else if (state.paymentId && allowed.bindableNote && allowed.bindableSet && allowed.bindableSet.size < cards.length) {
-      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + allowed.bindableNote));
+      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + sanitizePublicText(allowed.bindableNote)));
     }
   }
 
@@ -360,7 +394,7 @@
       }
       box.append(h("div", { class: "options-box" }, rows));
     }
-    if (card.note) box.append(h("div", { class: "card-note" }, card.note));
+    if (card.note) box.append(h("div", { class: "card-note" }, sanitizePublicText(card.note)));
   }
 
   /* ------------------------------ 步驟 2：行動支付 ------------------------------ */
@@ -430,11 +464,11 @@
     const selRestriction = E.getRestriction(state.config, state.merchantId, state.paymentId || E.DIRECT, state.idx);
     const selCheck = E.checkCombination(state.config, { cardId: state.cardId, paymentId: state.paymentId, merchantId: state.merchantId }, state.idx);
     if (!selCheck.allowed && selCheck.note) {
-      noteEl.append(h("div", { class: "inline-note bad" }, "🚫 " + selCheck.note));
+      noteEl.append(h("div", { class: "inline-note bad" }, "🚫 " + sanitizePublicText(selCheck.note)));
     } else if (selRestriction && selRestriction.note) {
-      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + E.formatRestrictionNote(selRestriction.note, null)));
+      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + sanitizePublicText(E.formatRestrictionNote(selRestriction.note, null))));
     } else if (selPm && selPm.bindableNote) {
-      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + selPm.bindableNote));
+      noteEl.append(h("div", { class: "inline-note info" }, "ℹ️ " + sanitizePublicText(selPm.bindableNote)));
     } else if (anyBlocked) {
       noteEl.append(h("div", { class: "inline-note muted-note" }, "灰底項目表示目前卡片或店家不支援，點選可查看原因。"));
     }
@@ -771,7 +805,7 @@
       h("div", { class: "item-calc" }, calcText),
       h("div", { class: "item-badges" }, badges),
       capLine && h("div", { class: "item-note" }, capLine),
-      it.note && h("div", { class: "item-note" }, it.note),
+      it.note && h("div", { class: "item-note" }, sanitizePublicText(it.note)),
       toggleEl
     );
   }
@@ -927,7 +961,7 @@
         h("div", { class: "res-mode" }, `${MODE_TEXT[r.mode]}・${r.merchant.name}`),
         h("div", { class: "blocked-box" },
           h("div", { class: "blocked-title" }, "🚫 " + r.blocked.title),
-          h("div", { class: "blocked-note" }, r.blocked.note)),
+          h("div", { class: "blocked-note" }, sanitizePublicText(r.blocked.note))),
         ...actions
       );
       return;
@@ -967,7 +1001,7 @@
       h("div", { class: "res-sub" }, subText),
       r.couponNote && h("div", { class: "inline-note warn", style: "margin-top:10px" }, "⚠️ " + r.couponNote),
       r.holidayNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ " + r.holidayNote),
-      r.restrictionNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ 使用條件：" + r.restrictionNote)
+      r.restrictionNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ 使用條件：" + sanitizePublicText(r.restrictionNote))
     );
 
     if (r.mode === "payment") {
@@ -1024,7 +1058,8 @@
     const meta = state.config.meta || {};
     const [py, pm] = String(r.today || E.taiwanToday()).split("-");
     const periodLabel = `${py} Q${Math.floor((Number(pm) - 1) / 3) + 1}`;
-    const notice = [`資料期別：${periodLabel}`, meta.notice].filter(Boolean).join("　");
+    const cleanMetaNotice = sanitizePublicText(meta.notice);
+    const notice = [`資料期別：${periodLabel}`, cleanMetaNotice].filter(Boolean).join("　");
     body.append(h("div", { class: "res-notice" }, notice || "實際回饋以各銀行與支付業者官方公告為準。"));
   }
 
@@ -1071,13 +1106,18 @@
       };
       state.idx = E.buildIndex(state.config);
       $("updatedDate").textContent = data.updatedDate || "尚未更新";
-      $("visitCount").textContent = typeof data.total === "number" ? data.total.toLocaleString("zh-TW") : "—";
+      const verEl = $("dataVersion");
+      if (verEl) verEl.textContent = data.version ? `v${data.version}` : "—";
+      const discEl = $("footerDisclaimer");
+      if (discEl) {
+        const cleanNotice = sanitizePublicText(state.config.meta && state.config.meta.notice);
+        discEl.textContent = cleanNotice || "本網站為非官方試算工具，實際回饋以各銀行與支付業者官方公告為準。";
+      }
       if (!state.config.cards.length && !state.config.paymentMethods.length) {
         showBanner("尚未匯入回饋資料，請稍後再來。", false, false);
       }
     } catch {
       showBanner("資料載入失敗，請檢查網路後重試。", true, true);
-      $("visitCount").textContent = "—";
     } finally {
       state.loading = false;
     }
@@ -1177,12 +1217,34 @@
       { value: "__all__", label: "★全部支付取最佳", isAll: true },
       { value: "direct", label: "直接刷卡", isAll: false },
     ];
+    const cmpHeldIds = getHeldCardIds();
+    const checkPayBlocked = (val) => {
+      if (val === "__all__" || !state.merchantId) return { blocked: false, reason: "" };
+      const pid = val === "direct" ? null : val;
+      if (cmpHeldIds.length > 0) {
+        let anyOk = false;
+        let firstNote = "";
+        for (const cid of cmpHeldIds) {
+          const c = E.checkCombination(state.config, { cardId: cid, paymentId: pid, merchantId: state.merchantId }, state.idx);
+          if (c.allowed) {
+            anyOk = true;
+            break;
+          }
+          if (!firstNote) firstNote = c.note || "此支付不受理";
+        }
+        return anyOk ? { blocked: false, reason: "" } : { blocked: true, reason: sanitizePublicText(firstNote) };
+      }
+      const c = E.checkCombination(state.config, { cardId: null, paymentId: pid, merchantId: state.merchantId }, state.idx);
+      return c.allowed ? { blocked: false, reason: "" } : { blocked: true, reason: sanitizePublicText(c.note || "此店家不受理此支付") };
+    };
     const mkBtn = (it, isPrimary) => {
       const isSelected = state.comparePaymentFilter === it.value;
       const text = it.isAll ? it.label : (isSelected ? "●" : "") + it.label;
+      const chk = checkPayBlocked(it.value);
       return h("button", {
-        class: "pill" + (isPrimary ? " pay-primary-btn" : ""),
+        class: "pill" + (isPrimary ? " pay-primary-btn" : "") + (chk.blocked ? " blocked" : ""),
         type: "button",
+        title: chk.blocked ? chk.reason : null,
         "data-compare-pay": it.value,
         "aria-pressed": String(isSelected),
         onclick: () => {
@@ -1192,7 +1254,7 @@
           renderMerchants();
           renderCompare();
         },
-      }, text);
+      }, text, chk.blocked && h("span", { class: "pill-tag" }, "不受理"));
     };
 
     const primaryRow = h("div", { class: "pay-primary-row two-col" }, primaryItems.map((it) => mkBtn(it, true)));
@@ -1431,8 +1493,11 @@
       const isConfigured = Object.prototype.hasOwnProperty.call(state.myCards, card.id);
       const baseOpts = E.resolveOptions(card, sanitizeMyCardOpts(card.id, isConfigured ? state.myCards[card.id] : {}));
       const planOpt = (card.options || []).find((o) => isSwitchablePlanOption(card, o));
-      const planTrials = planOpt && Array.isArray(planOpt.choices) && planOpt.choices.length
-        ? planOpt.choices.map((ch) => ({
+      const filteredChoices = planOpt && Array.isArray(planOpt.choices)
+        ? planOpt.choices.filter((ch) => !(card.id === "cathay-cube" && (ch.value === "birthday" || ch.value === "jcb-winter")))
+        : [];
+      const planTrials = filteredChoices.length
+        ? filteredChoices.map((ch) => ({
             key: planOpt.key,
             value: ch.value,
             label: ch.label.replace(/（[^）]*）/g, "").trim(),
@@ -1445,7 +1510,7 @@
       payCandidates.forEach((pid) => {
         const compat = E.checkCombination(state.config, { cardId: card.id, paymentId: pid, merchantId: state.merchantId }, state.idx);
         if (!compat.allowed) {
-          if (!firstBlockedNote) firstBlockedNote = compat.note || compat.title;
+          if (!firstBlockedNote) firstBlockedNote = sanitizePublicText(compat.note || compat.title);
           return;
         }
         const payLabel = pid ? (state.idx.payById[pid] ? state.idx.payById[pid].name : pid) : "直接刷卡";
@@ -1463,10 +1528,13 @@
             optInKeys: emptyOptIn,
           }, state.idx);
           if (res.blocked) {
-            if (!firstBlockedNote) firstBlockedNote = res.blocked.note || res.blocked.title;
+            if (!firstBlockedNote) firstBlockedNote = sanitizePublicText(res.blocked.note || res.blocked.title);
             return;
           }
+          const cardComp = (res.components || []).find((c) => c.role === "card");
+          const cardExcluded = Boolean(cardComp && cardComp.side && cardComp.side.excluded);
           const score = hasAmount ? res.totalValue : res.nominalRate;
+          const rawScore = hasAmount ? (state.amount * res.nominalRate) / 100 : res.nominalRate;
           combos.push({
             pid,
             payLabel,
@@ -1474,6 +1542,9 @@
             opts: trialOpts,
             res,
             score,
+            rawScore,
+            cardExcluded,
+            exclReason: cardExcluded ? sanitizePublicText(cardComp.side.excluded.name + (cardComp.side.excluded.note ? "（" + cardComp.side.excluded.note + "）" : "")) : "",
           });
         });
       });
@@ -1485,6 +1556,7 @@
 
       combos.sort((a, b) => {
         if (Math.abs(b.score - a.score) > 1e-9) return b.score - a.score;
+        if (Math.abs(b.rawScore - a.rawScore) > 1e-9) return b.rawScore - a.rawScore;
         if (a.pid === null && b.pid !== null) return -1;
         if (b.pid === null && a.pid !== null) return 1;
         const pCmp = a.payLabel.localeCompare(b.payLabel, "zh-Hant");
@@ -1492,25 +1564,50 @@
         return a.planLabel.localeCompare(b.planLabel, "zh-Hant");
       });
 
+      const bestCombo = combos[0];
+      const isZeroNoReward = bestCombo.cardExcluded || (bestCombo.res.totalValue === 0 && bestCombo.res.nominalRate === 0);
+      if (isZeroNoReward) {
+        const reason = bestCombo.cardExcluded
+          ? `不計回饋：${bestCombo.exclReason}`
+          : "此店家／支付組合無回饋（0%）";
+        unavailableRows.push({ card, reason });
+        return;
+      }
+
       validRows.push({
         card,
         isConfigured,
-        best: combos[0],
-        others: combos.slice(1),
+        best: bestCombo,
+        others: combos.slice(1).filter((o) => !o.cardExcluded || o.res.totalValue > 0 || o.res.nominalRate > 0),
         optSummary: optionSummaryLabel(card, baseOpts, isConfigured),
       });
     });
 
     validRows.sort((a, b) => {
       if (Math.abs(b.best.score - a.best.score) > 1e-9) return b.best.score - a.best.score;
+      if (Math.abs(b.best.rawScore - a.best.rawScore) > 1e-9) return b.best.rawScore - a.best.rawScore;
       return `${a.card.bank} ${a.card.name}`.localeCompare(`${b.card.bank} ${b.card.name}`, "zh-Hant");
     });
+
+    // 同額並列計算
+    let currentRank = 1;
+    validRows.forEach((row, i) => {
+      if (i > 0 && Math.abs(row.best.score - validRows[i - 1].best.score) <= 1e-9) {
+        row.rank = validRows[i - 1].rank;
+      } else {
+        row.rank = currentRank;
+      }
+      currentRank = i + 2;
+    });
+    const rankCounts = new Map();
+    validRows.forEach((row) => rankCounts.set(row.rank, (rankCounts.get(row.rank) || 0) + 1));
 
     const listEl = h("div", { class: "rank-list" });
     const shownRows = validRows.length > state.compareLimit ? validRows.slice(0, state.compareLimit) : validRows;
 
-    shownRows.forEach((row, idx) => {
-      const rank = idx + 1;
+    shownRows.forEach((row) => {
+      const rank = row.rank;
+      const isTied = (rankCounts.get(rank) || 0) > 1;
       const r = row.best.res;
       const belowOne = hasAmount && r.totalValue === 0 && r.nominalRate > 0;
       const valText = hasAmount ? (belowOne ? "未達 1 點" : `NT$ ${money(r.totalValue)}`) : pct(r.effectiveRate);
@@ -1529,6 +1626,12 @@
       });
 
       const tags = [];
+      const optNamesSet = new Set(optionalItems.map((it) => it.name));
+      const weekdayTags = extractWeekdayTags(mainRuleNames);
+      weekdayTags.forEach((wt) => tags.push(h("span", { class: "badge" }, wt)));
+      if (isTied) {
+        tags.push(h("span", { class: "badge accent" }, "並列"));
+      }
       let annotatedOptionalItems = optionalItems;
       const optExpanded = optionalItems.length > 0 && state.compareOptExpanded.has(row.card.id);
       if (optionalItems.length) {
@@ -1577,7 +1680,16 @@
           }, optLabel)
         );
       }
-      const acctBetterTips = (r.tips || []).filter((t) => t.type === "better" && t.side);
+      // 尚可爭取與帳戶付款更優惠同一活動不重複顯示
+      const acctBetterTips = (r.tips || [])
+        .filter((t) => t.type === "better" && t.side)
+        .map((t) => {
+          const uniqItems = (t.side.items || []).filter((it) => !optNamesSet.has(it.name));
+          const uniqOpt = (t.side.optionalItems || []).filter((it) => !optNamesSet.has(it.name));
+          if (!uniqItems.length && !uniqOpt.length) return null;
+          return Object.assign({}, t, { side: Object.assign({}, t.side, { items: uniqItems, optionalItems: uniqOpt }) });
+        })
+        .filter(Boolean);
       const acctExpanded = acctBetterTips.length > 0 && state.compareAcctExpanded.has(row.card.id);
       if (acctBetterTips.length) {
         const acctLabel = acctBetterTips.length > 1
@@ -1700,7 +1812,7 @@
       unavailableRows.sort((a, b) =>
         `${a.card.bank} ${a.card.name}`.localeCompare(`${b.card.bank} ${b.card.name}`, "zh-Hant")
       );
-      body.append(h("div", { class: "rank-section-title" }, `不可用於「${merchant.name}」（${unavailableRows.length} 張）`));
+      body.append(h("div", { class: "rank-section-title" }, `不可用／不計回饋於「${merchant.name}」（${unavailableRows.length} 張）`));
       const unList = h("div", { class: "rank-list" });
       unavailableRows.forEach((u) => {
         unList.append(

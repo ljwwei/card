@@ -243,9 +243,15 @@
 
 .site-footer {
   max-width: 1120px; margin: 0 auto; padding: 18px 16px 28px; border-top: 1px solid var(--border);
-  display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; color: var(--muted); font-size: 0.9rem;
+  display: grid; gap: 8px; justify-items: center; text-align: center;
+  color: var(--muted); font-size: 0.86rem; line-height: 1.5;
 }
 .site-footer b { color: var(--text); }
+.footer-disclaimer { max-width: 780px; }
+.footer-meta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; align-items: center; }
+.footer-link { color: var(--accent); text-decoration: none; font-weight: 700; }
+.footer-link:hover { text-decoration: underline; }
+.footer-privacy { font-size: 0.8rem; color: var(--muted); }
 
 /* ---- 手機版 ---- */
 @media (max-width: 860px) {
