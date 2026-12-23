@@ -277,6 +277,7 @@
 .layout.mode-compare #stepCard,
 .layout.mode-compare #stepPay,
 .layout.mode-compare #result { display: none; }
+.layout.mode-compare #stepComparePay { display: block; }
 .compare-panel { min-width: 0; }
 .compare-body { padding: 18px; min-width: 0; }
 .compare-head {

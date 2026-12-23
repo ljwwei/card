@@ -28,8 +28,27 @@
   const COMPARE_BATCH = 20;
   const MY_CARDS_KEY = "card-rewards-my-cards-v1";
 
-  function isPersistentOption(opt) {
+  function isSwitchablePlanOption(card, opt) {
+    if (!card || !opt) return false;
+    if (card.id === "cathay-cube" && opt.key === "plan") return true;
+    if (card.id === "taishin-richart" && opt.key === "scheme") return true;
+    return false;
+  }
+
+  function isPersistentOption(opt, card) {
+    if (isSwitchablePlanOption(card, opt)) return false;
     return !/領券|登錄/.test(String((opt && opt.label) || ""));
+  }
+
+  function sanitizeMyCardOpts(cardId, opts) {
+    if (!opts || typeof opts !== "object") return {};
+    const out = {};
+    Object.keys(opts).forEach((k) => {
+      if (cardId === "cathay-cube" && k === "plan") return;
+      if (cardId === "taishin-richart" && k === "scheme") return;
+      out[k] = opts[k];
+    });
+    return out;
   }
 
   function loadMyCards() {
@@ -38,7 +57,11 @@
       if (!raw) return {};
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object" && parsed.cards && typeof parsed.cards === "object") {
-        return parsed.cards;
+        const cleaned = {};
+        Object.keys(parsed.cards).forEach((cid) => {
+          cleaned[cid] = sanitizeMyCardOpts(cid, parsed.cards[cid]);
+        });
+        return cleaned;
       }
       return {};
     } catch {
@@ -59,6 +82,7 @@
     idx: E.buildIndex({}),
     loading: true,
     mode: "calc",
+    comparePaymentFilter: "__all__",
     myCards: loadMyCards(),
     myCardsQuery: "",
     compareExpanded: new Set(),
@@ -129,6 +153,7 @@
     renderPayments();
     renderMerchants();
     if (state.mode === "compare") {
+      renderComparePayList();
       renderCompare();
     } else {
       renderResult();
@@ -227,7 +252,7 @@
     if (id) {
       const card = state.idx.cardById[id];
       const savedSession = state.cardOptionsMap[id] || {};
-      const savedMy = state.myCards[id] || {};
+      const savedMy = sanitizeMyCardOpts(id, state.myCards[id] || {});
       const merged = Object.assign({}, savedSession, savedMy);
       state.options = card ? E.resolveOptions(card, merged) : {};
       state.cardOptionsMap[id] = Object.assign({}, state.options);
@@ -967,20 +992,54 @@
       cmpBtn.classList.toggle("active", isCompare);
       cmpBtn.setAttribute("aria-selected", String(isCompare));
     }
+    const stepCmpPay = $("stepComparePay");
+    if (stepCmpPay) stepCmpPay.hidden = !isCompare;
     const cmpPanel = $("comparePanel");
     if (cmpPanel) cmpPanel.hidden = !isCompare;
     const mNum = $("merchantStepNum");
     const aNum = $("amountStepNum");
     if (mNum) mNum.textContent = isCompare ? "1" : "3";
-    if (aNum) aNum.textContent = isCompare ? "2" : "4";
+    if (aNum) aNum.textContent = isCompare ? "3" : "4";
     const sub = $("topbarSub");
     if (sub) {
       sub.textContent = isCompare
-        ? "選擇店家與金額，一次比較持有卡片（或全部卡片）搭配直接刷卡與行動支付的最高回饋。"
+        ? "依序選擇：店家 → 支付方式 → 消費金額，立即比較最佳回饋（CUBE／Richart 自動試遍所有方案）。"
         : "依序選擇：信用卡 → 行動支付 → 店家 → 消費金額，立即算出回饋。";
     }
-    if (isCompare) state.compareLimit = COMPARE_BATCH;
+    if (isCompare) {
+      state.compareLimit = COMPARE_BATCH;
+      renderComparePayList();
+    }
     renderActiveView();
+  }
+
+  function renderComparePayList() {
+    const box = $("comparePayList");
+    if (!box) return;
+    if (state.loading) {
+      box.replaceChildren(renderSkeleton([120, 88, 78, 92, 108, 86]));
+      return;
+    }
+    const items = [
+      { value: "__all__", label: "全部支付取最佳" },
+      { value: "direct", label: "直接刷卡" },
+    ].concat(state.config.paymentMethods.map((p) => ({ value: p.id, label: p.name })));
+
+    box.replaceChildren(
+      ...items.map((it) =>
+        h("button", {
+          class: "pill",
+          type: "button",
+          "data-compare-pay": it.value,
+          "aria-pressed": String(state.comparePaymentFilter === it.value),
+          onclick: () => {
+            if (state.comparePaymentFilter === it.value) return;
+            state.comparePaymentFilter = it.value;
+            renderComparePayList();
+            renderCompare();
+          },
+        }, it.label))
+    );
   }
 
   function applyComboToCalc(cardId, paymentId, resolvedOptions) {
@@ -992,7 +1051,7 @@
       state.cardOptionsMap[cardId] = Object.assign({}, resolvedOptions);
     } else if (cardId) {
       const card = state.idx.cardById[cardId];
-      state.options = card ? E.resolveOptions(card, state.myCards[cardId] || {}) : {};
+      state.options = card ? E.resolveOptions(card, sanitizeMyCardOpts(cardId, state.myCards[cardId] || {})) : {};
       state.cardOptionsMap[cardId] = Object.assign({}, state.options);
     }
     setMode("calc");
@@ -1021,7 +1080,7 @@
     if (state.cardId === cardId) {
       const card = state.idx.cardById[cardId];
       if (card) {
-        const merged = Object.assign({}, state.cardOptionsMap[cardId] || {}, state.myCards[cardId] || {});
+        const merged = Object.assign({}, state.cardOptionsMap[cardId] || {}, sanitizeMyCardOpts(cardId, state.myCards[cardId] || {}));
         state.options = E.resolveOptions(card, merged);
         state.cardOptionsMap[cardId] = Object.assign({}, state.options);
       }
@@ -1056,8 +1115,8 @@
       listBox.append(h("div", { class: "mc-group-title" }, bank));
       cs.forEach((c) => {
         const held = Object.prototype.hasOwnProperty.call(state.myCards, c.id);
-        const persistOpts = (c.options || []).filter(isPersistentOption);
-        const savedOpts = held ? (state.myCards[c.id] || {}) : {};
+        const persistOpts = (c.options || []).filter((o) => isPersistentOption(o, c));
+        const savedOpts = held ? sanitizeMyCardOpts(c.id, state.myCards[c.id] || {}) : {};
         const resolved = E.resolveOptions(c, savedOpts);
 
         const itemChildren = [
@@ -1115,7 +1174,7 @@
   /* ------------------------------ 店家比回饋 ------------------------------ */
 
   function optionSummaryLabel(card, opts, isConfigured) {
-    const persistOpts = (card.options || []).filter(isPersistentOption);
+    const persistOpts = (card.options || []).filter((o) => isPersistentOption(o, card));
     if (!persistOpts.length) return "";
     const parts = [];
     persistOpts.forEach((opt) => {
@@ -1156,14 +1215,22 @@
       ? heldIds.map((id) => state.idx.cardById[id]).filter(Boolean)
       : state.config.cards;
 
+    const pf = state.comparePaymentFilter || "__all__";
+    const payFilterLabel =
+      pf === "__all__"
+        ? "全部支付取最佳"
+        : pf === "direct"
+          ? "直接刷卡"
+          : (state.idx.payById[pf] ? state.idx.payById[pf].name : pf);
+
     body.append(
       h("div", { class: "compare-head" },
         h("div", {},
           h("h2", {}, `${merchant.name} 回饋排行`),
           h("div", { class: "sub" },
             hasAmount
-              ? `消費金額 NT$ ${spendFmt(state.amount)}・自動比較直接刷卡與各行動支付最佳組合`
-              : "未輸入金額時依名目回饋率排序；輸入金額可試算實際點數／金額與上限。"))),
+              ? `消費金額 NT$ ${spendFmt(state.amount)}・支付方式：${payFilterLabel}（CUBE／Richart 自動試遍所有方案）`
+              : `支付方式：${payFilterLabel}・未輸入金額時依名目回饋率排序（CUBE／Richart 自動試遍所有方案）`))),
       h("div", { class: "compare-scope" + (useHeldOnly ? "" : " is-all") },
         h("span", {},
           useHeldOnly
@@ -1178,39 +1245,64 @@
       return;
     }
 
-    const payCandidates = [null].concat(state.config.paymentMethods.map((p) => p.id));
+    const payCandidates =
+      pf === "__all__"
+        ? [null].concat(state.config.paymentMethods.map((p) => p.id))
+        : pf === "direct"
+          ? [null]
+          : [pf];
     const validRows = [];
     const unavailableRows = [];
     const emptyOptIn = new Set();
 
     targetCards.forEach((card) => {
       const isConfigured = Object.prototype.hasOwnProperty.call(state.myCards, card.id);
-      const opts = E.resolveOptions(card, isConfigured ? state.myCards[card.id] : {});
+      const baseOpts = E.resolveOptions(card, sanitizeMyCardOpts(card.id, isConfigured ? state.myCards[card.id] : {}));
+      const planOpt = (card.options || []).find((o) => isSwitchablePlanOption(card, o));
+      const planTrials = planOpt && Array.isArray(planOpt.choices) && planOpt.choices.length
+        ? planOpt.choices.map((ch) => ({
+            key: planOpt.key,
+            value: ch.value,
+            label: ch.label.replace(/（[^）]*）/g, "").trim(),
+          }))
+        : [null];
+
       const combos = [];
       let firstBlockedNote = "";
 
       payCandidates.forEach((pid) => {
-        const res = E.calculate(state.config, {
-          cardId: card.id,
-          options: opts,
-          paymentId: pid,
-          merchantId: state.merchantId,
-          amount: state.amount,
-          isHoliday: state.isHoliday,
-          optInKeys: emptyOptIn,
-        }, state.idx);
-        if (res.blocked) {
-          if (!firstBlockedNote && pid === null) firstBlockedNote = res.blocked.note || res.blocked.title;
-          else if (!firstBlockedNote) firstBlockedNote = res.blocked.note || res.blocked.title;
-          return;
-        }
         const payLabel = pid ? (state.idx.payById[pid] ? state.idx.payById[pid].name : pid) : "直接刷卡";
-        const score = hasAmount ? res.totalValue : res.nominalRate;
-        combos.push({ pid, payLabel, res, score });
+        planTrials.forEach((planTrial) => {
+          const trialOpts = planTrial
+            ? Object.assign({}, baseOpts, { [planTrial.key]: planTrial.value })
+            : baseOpts;
+          const res = E.calculate(state.config, {
+            cardId: card.id,
+            options: trialOpts,
+            paymentId: pid,
+            merchantId: state.merchantId,
+            amount: state.amount,
+            isHoliday: state.isHoliday,
+            optInKeys: emptyOptIn,
+          }, state.idx);
+          if (res.blocked) {
+            if (!firstBlockedNote) firstBlockedNote = res.blocked.note || res.blocked.title;
+            return;
+          }
+          const score = hasAmount ? res.totalValue : res.nominalRate;
+          combos.push({
+            pid,
+            payLabel,
+            planLabel: planTrial ? planTrial.label : "",
+            opts: trialOpts,
+            res,
+            score,
+          });
+        });
       });
 
       if (!combos.length) {
-        unavailableRows.push({ card, reason: firstBlockedNote || "此店家不支援此卡片與現有支付組合" });
+        unavailableRows.push({ card, reason: firstBlockedNote || "此店家不支援此卡片與選定支付組合" });
         return;
       }
 
@@ -1218,16 +1310,17 @@
         if (Math.abs(b.score - a.score) > 1e-9) return b.score - a.score;
         if (a.pid === null && b.pid !== null) return -1;
         if (b.pid === null && a.pid !== null) return 1;
-        return a.payLabel.localeCompare(b.payLabel, "zh-Hant");
+        const pCmp = a.payLabel.localeCompare(b.payLabel, "zh-Hant");
+        if (pCmp !== 0) return pCmp;
+        return a.planLabel.localeCompare(b.planLabel, "zh-Hant");
       });
 
       validRows.push({
         card,
-        opts,
         isConfigured,
         best: combos[0],
         others: combos.slice(1),
-        optSummary: optionSummaryLabel(card, opts, isConfigured),
+        optSummary: optionSummaryLabel(card, baseOpts, isConfigured),
       });
     });
 
@@ -1278,7 +1371,7 @@
         h("button", {
           class: "btn small primary",
           type: "button",
-          onclick: () => applyComboToCalc(row.card.id, row.best.pid, row.opts),
+          onclick: () => applyComboToCalc(row.card.id, row.best.pid, row.best.opts),
         }, "套用到綜合試算"),
       ];
       if (row.others.length) {
@@ -1295,11 +1388,15 @@
         );
       }
 
+      const displayTitle = row.best.planLabel
+        ? `${row.card.bank} ${row.card.name}・${row.best.planLabel}`
+        : `${row.card.bank} ${row.card.name}`;
+
       const cardChildren = [
         h("div", { class: "rank-top" },
           h("div", { class: "rank-num" }, String(rank)),
           h("div", { class: "rank-main" },
-            h("div", { class: "rank-title" }, `${row.card.bank} ${row.card.name}`),
+            h("div", { class: "rank-title" }, displayTitle),
             h("div", { class: "rank-meta" },
               h("span", { class: "badge accent" }, row.best.payLabel),
               row.optSummary && h("span", {}, row.optSummary))),
@@ -1319,12 +1416,15 @@
               const oScoreText = hasAmount
                 ? (oBelow ? `未達 1 點（名目 ${pct(o.res.nominalRate)}）` : `NT$ ${money(o.res.totalValue)}（${pct(o.res.effectiveRate)}）`)
                 : pct(o.res.effectiveRate);
+              const oLabel = o.planLabel
+                ? (pf === "__all__" ? `${o.planLabel}・${o.payLabel}` : o.planLabel)
+                : o.payLabel;
               return h("button", {
                 class: "rank-other-row",
                 type: "button",
-                onclick: () => applyComboToCalc(row.card.id, o.pid, row.opts),
+                onclick: () => applyComboToCalc(row.card.id, o.pid, o.opts),
               },
-              h("span", {}, o.payLabel),
+              h("span", {}, oLabel),
               h("span", { style: "font-weight:700" }, oScoreText));
             }))
         );
