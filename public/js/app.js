@@ -77,11 +77,29 @@
     }
   }
 
+  function defaultModeSnapshot() {
+    return {
+      merchantId: null,
+      merchantQuery: "",
+      merchantAutoResetMsg: "",
+      merchantSearchNoResult: false,
+      merchantRenderLimit: MERCHANT_BATCH,
+      category: "",
+      amount: 0,
+      amountRaw: "",
+      amountError: "",
+    };
+  }
+
   const state = {
     config: { cards: [], paymentMethods: [], merchants: [], merchantCategories: [], paymentRestrictions: [], meta: {} },
     idx: E.buildIndex({}),
     loading: true,
     mode: "calc",
+    modeState: {
+      calc: defaultModeSnapshot(),
+      compare: defaultModeSnapshot(),
+    },
     comparePaymentFilter: "__all__",
     myCards: loadMyCards(),
     myCardsQuery: "",
@@ -979,8 +997,53 @@
 
   /* ------------------------------ 模式切換 ------------------------------ */
 
+  function saveModeSnapshot(mode) {
+    const amountEl = $("amount");
+    state.modeState[mode] = {
+      merchantId: state.merchantId,
+      merchantQuery: state.merchantQuery,
+      merchantAutoResetMsg: state.merchantAutoResetMsg,
+      merchantSearchNoResult: state.merchantSearchNoResult,
+      merchantRenderLimit: state.merchantRenderLimit,
+      category: state.category,
+      amount: state.amount,
+      amountRaw: amountEl ? String(amountEl.value || "") : (state.amount ? state.amount.toLocaleString("en-US") : ""),
+      amountError: state.amountError,
+    };
+  }
+
+  function restoreModeSnapshot(mode) {
+    const snap = state.modeState[mode] || defaultModeSnapshot();
+    state.merchantId = snap.merchantId;
+    state.merchantQuery = snap.merchantQuery;
+    state.merchantAutoResetMsg = snap.merchantAutoResetMsg;
+    state.merchantSearchNoResult = snap.merchantSearchNoResult;
+    state.merchantRenderLimit = snap.merchantRenderLimit || MERCHANT_BATCH;
+    state.category = snap.category;
+    state.amount = snap.amount;
+    state.amountError = snap.amountError;
+
+    const mSearch = $("merchantSearch");
+    if (mSearch) mSearch.value = snap.merchantQuery;
+    const mClear = $("merchantSearchClear");
+    if (mClear) mClear.hidden = !snap.merchantQuery.trim();
+    const amountEl = $("amount");
+    if (amountEl) {
+      amountEl.value = snap.amountRaw;
+      applyAmountValidity(amountEl, snap.amountError);
+    }
+  }
+
   function setMode(mode) {
-    state.mode = mode === "compare" ? "compare" : "calc";
+    const nextMode = mode === "compare" ? "compare" : "calc";
+    const prevMode = state.mode;
+    if (nextMode !== prevMode) {
+      saveModeSnapshot(prevMode);
+      state.mode = nextMode;
+      restoreModeSnapshot(nextMode);
+    } else {
+      state.mode = nextMode;
+    }
     const isCompare = state.mode === "compare";
     const layout = $("layout");
     if (layout) layout.classList.toggle("mode-compare", isCompare);
@@ -1010,9 +1073,8 @@
     }
     if (isCompare) {
       state.compareLimit = COMPARE_BATCH;
-      renderComparePayList();
     }
-    renderActiveView();
+    rerenderAll();
   }
 
   function renderComparePayList() {
@@ -1048,6 +1110,15 @@
   }
 
   function applyComboToCalc(cardId, paymentId, resolvedOptions) {
+    // 保留 compare 目前狀態，並把此次套用的店家／金額寫入 calc 狀態
+    saveModeSnapshot("compare");
+    const cmpSnap = state.modeState.compare;
+    state.modeState.calc = Object.assign(defaultModeSnapshot(), {
+      merchantId: cmpSnap.merchantId,
+      amount: cmpSnap.amount,
+      amountRaw: cmpSnap.amount ? cmpSnap.amount.toLocaleString("en-US") : "",
+      amountError: "",
+    });
     state.cardId = cardId;
     state.noCard = false;
     state.paymentId = paymentId || null;
@@ -1059,8 +1130,9 @@
       state.options = card ? E.resolveOptions(card, sanitizeMyCardOpts(cardId, state.myCards[cardId] || {})) : {};
       state.cardOptionsMap[cardId] = Object.assign({}, state.options);
     }
+    state.mode = "calc";
+    restoreModeSnapshot("calc");
     setMode("calc");
-    rerenderAll();
     if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
       try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { /* noop */ }
     }
