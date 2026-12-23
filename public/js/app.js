@@ -24,12 +24,18 @@
   const pct = (v) => String(Math.round(v * 100) / 100) + "%";
   const spendFmt = (v) => Math.round(v).toLocaleString("zh-TW");
 
+  const MERCHANT_BATCH = 80;
+
   const state = {
     config: { cards: [], paymentMethods: [], merchants: [], merchantCategories: [], paymentRestrictions: [], meta: {} },
     idx: E.buildIndex({}),
+    loading: true,
     cardId: null,
     noCard: false,
     options: {},
+    cardOptionsMap: {},
+    isHoliday: null,
+    optInRules: new Set(),
     paymentId: null,
     merchantId: null,
     amount: 0,
@@ -37,8 +43,34 @@
     cardQuery: "",
     merchantQuery: "",
     merchantAutoResetMsg: "",
+    merchantSearchNoResult: false,
+    merchantRenderLimit: MERCHANT_BATCH,
+    merchantLastTotal: 0,
     category: "",
   };
+
+  function renderSkeleton(widths) {
+    return h("div", { class: "skeleton-wrap", "aria-busy": "true" },
+      widths.map((w) => h("div", { class: "skeleton-pill", style: `width:${w}px` })));
+  }
+
+  function clearMerchantSearch(shouldRerender) {
+    state.merchantQuery = "";
+    state.merchantAutoResetMsg = "";
+    state.merchantSearchNoResult = false;
+    state.merchantRenderLimit = MERCHANT_BATCH;
+    const input = $("merchantSearch");
+    if (input) input.value = "";
+    const clearBtn = $("merchantSearchClear");
+    if (clearBtn) clearBtn.hidden = true;
+    if (shouldRerender) rerenderAll();
+  }
+
+  function clearCardSearch() {
+    state.cardQuery = "";
+    const input = $("cardSearch");
+    if (input) input.value = "";
+  }
 
   function rerenderAll() {
     renderCards();
@@ -53,6 +85,10 @@
   function renderCards() {
     const box = $("cardList");
     box.replaceChildren();
+    if (state.loading) {
+      box.append(renderSkeleton([120, 88, 108, 96, 132, 84, 112, 92]));
+      return;
+    }
     const cards = state.config.cards;
     if (!cards.length) {
       box.append(h("div", { class: "empty-note" }, "尚未匯入信用卡資料。"));
@@ -110,7 +146,7 @@
 
     let noteEl = $("cardInlineNote");
     if (!noteEl) {
-      noteEl = h("div", { id: "cardInlineNote" });
+      noteEl = h("div", { id: "cardInlineNote", class: "inline-note-slot" });
       $("cardList").insertAdjacentElement("afterend", noteEl);
     }
     noteEl.replaceChildren();
@@ -124,13 +160,18 @@
     }
   }
 
-  function chooseCard(id) {
+  function chooseCard(id, opts) {
     state.cardId = id;
     state.noCard = id === null;
-    state.options = {};
+    state.merchantAutoResetMsg = "";
+    if (opts && opts.clearCardSearch) clearCardSearch();
     if (id) {
       const card = state.idx.cardById[id];
-      if (card) state.options = E.resolveOptions(card, {});
+      const saved = state.cardOptionsMap[id] || {};
+      state.options = card ? E.resolveOptions(card, saved) : {};
+      state.cardOptionsMap[id] = Object.assign({}, state.options);
+    } else {
+      state.options = {};
     }
     rerenderAll();
   }
@@ -140,25 +181,54 @@
     box.replaceChildren();
     const card = state.cardId ? state.idx.cardById[state.cardId] : null;
     if (!card) return;
-    if (card.options && card.options.length) {
-      box.append(
-        h("div", { class: "options-box" },
-          card.options.map((opt) =>
-            h("div", {},
-              h("div", { class: "opt-label" }, opt.label),
-              h("div", { class: "pill-wrap" },
-                opt.choices.map((ch) =>
-                  h("button", {
-                    class: "pill", type: "button",
-                    "aria-pressed": String(state.options[opt.key] === ch.value),
-                    onclick: () => {
-                      state.options[opt.key] = ch.value;
-                      renderCardOptions();
-                      renderResult();
-                    },
-                  }, ch.label)))
-            )))
+    const isRichartHoliday = card.id === "taishin-richart" && state.options.scheme === "jiari";
+    if ((card.options && card.options.length) || isRichartHoliday) {
+      const rows = (card.options || []).map((opt) =>
+        h("div", {},
+          h("div", { class: "opt-label" }, opt.label),
+          h("div", { class: "pill-wrap" },
+            opt.choices.map((ch) =>
+              h("button", {
+                class: "pill", type: "button",
+                "aria-pressed": String(state.options[opt.key] === ch.value),
+                onclick: () => {
+                  state.options[opt.key] = ch.value;
+                  state.cardOptionsMap[card.id] = Object.assign({}, state.options);
+                  renderCardOptions();
+                  renderResult();
+                },
+              }, ch.label))))
       );
+      if (isRichartHoliday) {
+        const autoHoliday = E.isTaiwanWeekend(E.taiwanToday());
+        const currentHoliday = state.isHoliday !== null ? state.isHoliday : autoHoliday;
+        rows.push(
+          h("div", {},
+            h("div", { class: "opt-label" }, "消費日類型（假日刷僅節假日適用，預設依台灣日期）"),
+            h("div", { class: "pill-wrap" },
+              h("button", {
+                class: "pill", type: "button",
+                "data-holiday-choice": "weekday",
+                "aria-pressed": String(!currentHoliday),
+                onclick: () => {
+                  state.isHoliday = false;
+                  renderCardOptions();
+                  renderResult();
+                },
+              }, "平日（僅基本 0.3%）"),
+              h("button", {
+                class: "pill", type: "button",
+                "data-holiday-choice": "holiday",
+                "aria-pressed": String(currentHoliday),
+                onclick: () => {
+                  state.isHoliday = true;
+                  renderCardOptions();
+                  renderResult();
+                },
+              }, "假日／節假日（適用假日刷）")))
+        );
+      }
+      box.append(h("div", { class: "options-box" }, rows));
     }
     if (card.note) box.append(h("div", { class: "card-note" }, card.note));
   }
@@ -167,6 +237,10 @@
 
   function renderPayments() {
     const box = $("payList");
+    if (state.loading) {
+      box.replaceChildren(renderSkeleton([152, 86, 78, 108, 88, 92, 76, 98]));
+      return;
+    }
     const directCheck = state.cardId
       ? E.checkCombination(state.config, { cardId: state.cardId, paymentId: null, merchantId: state.merchantId }, state.idx)
       : (() => {
@@ -208,10 +282,10 @@
 
     box.replaceChildren(...pills);
 
-    // 行動支付區塊下方補充說明（綁卡／通路限制）
+    // 行動支付區塊下方補充說明（綁卡／通路限制，固定最小高度避免版面跳動）
     let noteEl = $("payInlineNote");
     if (!noteEl) {
-      noteEl = h("div", { id: "payInlineNote" });
+      noteEl = h("div", { id: "payInlineNote", class: "inline-note-slot" });
       $("stepPay").append(noteEl);
     }
     noteEl.replaceChildren();
@@ -231,6 +305,7 @@
 
   function choosePayment(id) {
     state.paymentId = id;
+    state.merchantAutoResetMsg = "";
     rerenderAll();
   }
 
@@ -238,8 +313,18 @@
 
   function renderMerchants() {
     const cfg = state.config;
-    const visibleMerchants = cfg.merchants.filter((m) => m.hidden !== true);
+    const box = $("merchantList");
     const catBox = $("categoryChips");
+    const quickBox = $("merchantQuick");
+    const hintEl = $("merchantSearchHint");
+    if (state.loading) {
+      box.replaceChildren(renderSkeleton([92, 108, 84, 120, 96, 78, 114, 88]));
+      if (catBox) catBox.replaceChildren(renderSkeleton([52, 68, 74, 62, 70]));
+      if (hintEl) hintEl.hidden = true;
+      return;
+    }
+
+    const visibleMerchants = cfg.merchants.filter((m) => m.hidden !== true);
     const usedCats = cfg.merchantCategories.filter((c) => visibleMerchants.some((m) => m.category === c.id));
     if (state.category && !usedCats.some((c) => c.id === state.category)) {
       state.category = "";
@@ -273,7 +358,6 @@
       }, m.name, blocked && h("span", { class: "pill-tag" }, "不可用"));
     };
 
-    const quickBox = $("merchantQuick");
     if (quickBox) {
       const quickPills = [
         h("button", {
@@ -289,44 +373,49 @@
       quickBox.replaceChildren(...quickPills);
     }
 
-    const box = $("merchantList");
     box.replaceChildren();
     const q = state.merchantQuery;
-    const hintEl = $("merchantSearchHint");
+    const trimmedQ = q.trim();
     if (hintEl) {
-      hintEl.textContent = state.merchantAutoResetMsg;
-      hintEl.hidden = !state.merchantAutoResetMsg;
+      const showHint = Boolean(trimmedQ && state.merchantAutoResetMsg);
+      hintEl.textContent = showHint ? state.merchantAutoResetMsg : "";
+      hintEl.hidden = !showHint;
     }
 
     const list = visibleMerchants.filter(
       (m) => (!state.category || m.category === state.category) &&
         E.matchesQuery([m.name].concat(m.aliases || [], catName[m.category] || "").join(" "), q)
     );
+    state.merchantLastTotal = list.length;
     const matchesGeneral = E.matchesQuery("一般消費 未指定店家 其他", q);
     if (!list.length) {
-      if (state.category && q.trim()) {
+      state.merchantSearchNoResult = Boolean(trimmedQ && !matchesGeneral);
+      if (state.category && trimmedQ) {
         const allCount = visibleMerchants.filter((m) =>
           E.matchesQuery([m.name].concat(m.aliases || [], catName[m.category] || "").join(" "), q)
         ).length;
         if (allCount > 0) {
+          state.merchantSearchNoResult = false;
           box.append(
             h("div", { class: "empty-note" },
-              `在「${catName[state.category] || state.category}」分類中找不到「${q.trim()}」（其他分類共有 ${allCount} 筆）。`,
+              `在「${catName[state.category] || state.category}」分類中找不到「${trimmedQ}」（其他分類共有 ${allCount} 筆）。`,
               h("button", { class: "btn small", type: "button", style: "margin-left:8px", onclick: () => setCategory("") }, "切回「全部」查看"))
           );
           return;
         }
       }
-      if (matchesGeneral && q.trim()) {
+      if (matchesGeneral && trimmedQ) {
         box.append(h("div", { class: "empty-note" }, "請直接點選上方「一般消費（未指定店家）」。"));
         return;
       }
-      box.append(h("div", { class: "empty-note" }, visibleMerchants.length ? "找不到符合的店家。" : "尚未匯入店家資料，可使用「一般消費」。"));
+      box.append(h("div", { class: "empty-note" }, visibleMerchants.length ? `找不到符合「${trimmedQ}」的店家。` : "尚未匯入店家資料，可使用「一般消費」。"));
       return;
     }
+    state.merchantSearchNoResult = false;
 
+    const shownList = list.length > state.merchantRenderLimit ? list.slice(0, state.merchantRenderLimit) : list;
     const groups = new Map();
-    list.forEach((m) => {
+    shownList.forEach((m) => {
       const key = catName[m.category] || "其他";
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(m);
@@ -337,16 +426,43 @@
         h("div", { class: "pill-wrap" }, ms.map((m) => makeMerchantPill(m, false)))
       );
     });
+    if (list.length > shownList.length) {
+      const remain = list.length - shownList.length;
+      const nextStep = Math.min(MERCHANT_BATCH, remain);
+      box.append(
+        h("div", { class: "load-more-bar" },
+          h("span", {}, `已顯示 ${shownList.length} / ${list.length} 家店家`),
+          h("span", { class: "pill-wrap" },
+            h("button", {
+              class: "btn small", type: "button",
+              onclick: () => {
+                state.merchantRenderLimit += MERCHANT_BATCH;
+                renderMerchants();
+              },
+            }, `再顯示 ${nextStep} 家`),
+            remain > nextStep && h("button", {
+              class: "btn small", type: "button",
+              onclick: () => {
+                state.merchantRenderLimit = list.length;
+                renderMerchants();
+              },
+            }, "全部顯示")))
+      );
+    }
   }
 
   function setCategory(id) {
     state.category = id;
     state.merchantAutoResetMsg = "";
+    state.merchantRenderLimit = MERCHANT_BATCH;
     renderMerchants();
   }
 
   function chooseMerchant(id) {
     state.merchantId = id;
+    state.merchantAutoResetMsg = "";
+    state.merchantSearchNoResult = false;
+    if (id === null) clearMerchantSearch(false);
     rerenderAll();
   }
 
@@ -420,7 +536,14 @@
 
   const MODE_LABEL = { base: "基本", override: "指定取代", bonus: "加碼" };
 
-  function renderItem(it, amount) {
+  function toggleOptIn(key, checked) {
+    if (!key) return;
+    if (checked) state.optInRules.add(key);
+    else state.optInRules.delete(key);
+    renderResult();
+  }
+
+  function renderItem(it, amount, isOptional) {
     const badges = [h("span", { class: "badge" }, it.fallback ? "超過上限改算基本" : MODE_LABEL[it.mode] || "")];
     if (it.capped) badges.push(h("span", { class: "badge warn" }, "已達上限"));
     if (it.requiresRegistration) badges.push(h("span", { class: "badge warn" }, "需登錄"));
@@ -435,15 +558,29 @@
       ? `${it.capPeriod || ""}上限 ${capParts.join("／")}` + (it.maxSpend != null ? `（約刷 ${spendFmt(it.maxSpend)} 元封頂）` : "")
       : "";
 
-    return h("div", { class: "item" + (it.fallback ? " fallback" : "") },
+    const toggleEl = it.optInKey
+      ? h("label", { class: "optin-toggle" },
+          h("input", {
+            type: "checkbox",
+            checked: !isOptional,
+            "data-optin-key": it.optInKey,
+            onchange: (e) => toggleOptIn(it.optInKey, e.target.checked),
+          }),
+          h("span", {}, isOptional ? "已登錄／符合資格（勾選後計入總額）" : "已登錄／符合資格（已計入總額）"))
+      : null;
+
+    return h("div", { class: "item" + (it.fallback ? " fallback" : "") + (isOptional ? " optional" : "") },
       h("div", { class: "item-top" },
         h("div", { class: "item-name" }, it.name),
-        h("div", { class: "item-rate" }, pct(it.ratePercent))),
+        h("div", { class: "item-rate" }, (isOptional ? "+" : "") + pct(it.ratePercent))),
       h("div", { class: "item-calc" },
-        amount > 0 ? `${spendFmt(it.spend)} 元 × ${pct(it.ratePercent)} = ${money(it.reward)} ${it.unit}` : `回饋單位：${it.unit}`),
+        amount > 0
+          ? `${isOptional ? "有機會再得：" : ""}${spendFmt(it.spend)} 元 × ${pct(it.ratePercent)} = ${money(it.reward)} ${it.unit}`
+          : `回饋單位：${it.unit}`),
       h("div", { class: "item-badges" }, badges),
       capLine && h("div", { class: "item-note" }, capLine),
-      it.note && h("div", { class: "item-note" }, it.note)
+      it.note && h("div", { class: "item-note" }, it.note),
+      toggleEl
     );
   }
 
@@ -451,8 +588,20 @@
     if (side.excluded) {
       return h("div", { class: "excl-note" }, `此情境不計回饋：${side.excluded.name}${side.excluded.note ? "（" + side.excluded.note + "）" : ""}`);
     }
-    if (!side.items.length) return h("div", { class: "zero-note" }, "沒有符合此店家／條件的回饋規則（以 0% 計算）。");
-    return side.items.map((it) => renderItem(it, amount));
+    const out = [];
+    if (!side.items.length) {
+      out.push(h("div", { class: "zero-note" }, "沒有符合此店家／條件的回饋規則（以 0% 計算）。"));
+    } else {
+      side.items.forEach((it) => out.push(renderItem(it, amount, false)));
+    }
+    if (side.optionalItems && side.optionalItems.length) {
+      out.push(
+        h("div", { class: "optin-section" },
+          h("div", { class: "optin-title" }, "另有機會獲得（未計入總額，勾選後計入）"),
+          side.optionalItems.map((it) => renderItem(it, amount, true)))
+      );
+    }
+    return out;
   }
 
   const MODE_TEXT = { card: "信用卡・直接刷卡", "card+payment": "信用卡 + 行動支付", payment: "單查行動支付" };
@@ -463,6 +612,28 @@
     body.replaceChildren();
     resultEl.classList.remove("is-blocked");
     resultEl.classList.toggle("is-error", Boolean(state.amountError));
+    if (state.loading) {
+      $("handleMain").textContent = "載入中…";
+      $("handleSub").textContent = "正在取得最新回饋資料";
+      body.append(h("div", { class: "res-empty" }, "正在載入最新回饋資料…"));
+      return;
+    }
+
+    if (state.merchantSearchNoResult && state.merchantQuery.trim()) {
+      const q = state.merchantQuery.trim();
+      $("handleMain").textContent = "找不到店家";
+      $("handleSub").textContent = `無符合「${q}」的店家`;
+      body.append(
+        h("div", { class: "res-empty" },
+          h("div", { style: "font-weight:700;margin-bottom:6px;color:var(--text)" }, `找不到符合「${q}」的店家`),
+          h("div", { class: "small", style: "margin-bottom:12px" }, "未套用上一筆店家結果，請修正關鍵字、清除搜尋或改選一般消費。"),
+          h("div", { class: "pill-wrap", style: "justify-content:center" },
+            h("button", { class: "btn small", type: "button", onclick: () => clearMerchantSearch(true) }, "清除搜尋"),
+            h("button", { class: "btn small primary", type: "button", onclick: () => chooseMerchant(null) }, "改用一般消費")))
+      );
+      return;
+    }
+
     const hasChoice = state.cardId || state.paymentId;
     if (!hasChoice) {
       $("handleMain").textContent = "預估回饋";
@@ -479,6 +650,8 @@
       paymentId: state.paymentId,
       merchantId: state.merchantId,
       amount: state.amount,
+      isHoliday: state.isHoliday,
+      optInKeys: state.optInRules,
     });
     if (r.mode === "none") return;
 
@@ -496,19 +669,29 @@
             h("div", { class: "pill-wrap" },
               r.blocked.allowedCardIds.map((cid) => {
                 const c = state.idx.cardById[cid];
-                return c && h("button", { class: "pill", type: "button", onclick: () => chooseCard(cid) }, `${c.bank} ${c.name}`);
+                return c && h("button", { class: "pill", type: "button", onclick: () => chooseCard(cid, { clearCardSearch: true }) }, `${c.bank} ${c.name}`);
               })))
         );
       }
       const quickBtns = [];
       if (r.blocked.canUseAccountOnly && r.payment) {
-        quickBtns.push(h("button", { class: "btn small", type: "button", onclick: () => chooseCard(null) }, `改單查 ${r.payment.name}（帳戶／餘額）`));
+        quickBtns.push(h("button", { class: "btn small", type: "button", onclick: () => chooseCard(null, { clearCardSearch: true }) }, `改單查 ${r.payment.name}（帳戶／餘額）`));
       }
       if (r.card && r.payment && r.merchant.id !== E.GENERAL.id) {
         const directOk = E.checkCombination(state.config, { cardId: r.card.id, paymentId: null, merchantId: r.merchant.id }, state.idx).allowed;
         if (directOk) {
           quickBtns.push(h("button", { class: "btn small", type: "button", onclick: () => choosePayment(null) }, `改為直接刷 ${r.card.name}`));
         }
+      }
+      if (r.merchant.id !== E.GENERAL.id) {
+        quickBtns.push(h("button", {
+          class: "btn small", type: "button",
+          onclick: () => {
+            clearMerchantSearch(true);
+            const input = $("merchantSearch");
+            if (input && typeof input.focus === "function") input.focus();
+          },
+        }, "改選其他店家"));
       }
       if (quickBtns.length) actions.push(h("div", { class: "blocked-actions pill-wrap" }, quickBtns));
 
@@ -546,6 +729,7 @@
         h("span", { class: "big" }, bigText),
         hasAmount && h("span", { class: "rate" }, `合計約 ${pct(r.effectiveRate)}`)),
       h("div", { class: "res-sub" }, subText),
+      r.holidayNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ " + r.holidayNote),
       r.restrictionNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ 使用條件：" + r.restrictionNote)
     );
 
@@ -609,6 +793,8 @@
 
   async function load() {
     $("banner").hidden = true;
+    state.loading = true;
+    rerenderAll();
     const counted = safeSession("get", "cardCounted") === "1";
     try {
       const res = await fetch("/api/bootstrap", { method: counted ? "GET" : "POST", cache: "no-store" });
@@ -638,6 +824,8 @@
     } catch {
       showBanner("資料載入失敗，請檢查網路後重試。", true, true);
       $("visitCount").textContent = "—";
+    } finally {
+      state.loading = false;
     }
     rerenderAll();
   }
@@ -647,17 +835,36 @@
       state.cardQuery = e.target.value;
       renderCards();
     });
-    $("merchantSearch").addEventListener("input", (e) => {
+    const mSearch = $("merchantSearch");
+    const mClear = $("merchantSearchClear");
+    mSearch.addEventListener("input", (e) => {
       state.merchantQuery = e.target.value;
-      if (state.merchantQuery.trim() && state.category) {
+      state.merchantRenderLimit = MERCHANT_BATCH;
+      const trimmed = state.merchantQuery.trim();
+      if (mClear) mClear.hidden = !trimmed;
+      if (trimmed && state.category) {
         const prev = state.idx.categoryById[state.category];
         state.category = "";
         state.merchantAutoResetMsg = `已自動切回「全部」分類搜尋${prev ? "（原篩選：" + prev.name + "）" : ""}`;
-      } else if (!state.merchantQuery.trim()) {
+      } else if (!trimmed) {
         state.merchantAutoResetMsg = "";
       }
       renderMerchants();
+      renderResult();
     });
+    if (mClear) {
+      mClear.addEventListener("click", () => clearMerchantSearch(true));
+    }
+    const mList = $("merchantList");
+    if (mList && typeof mList.addEventListener === "function") {
+      mList.addEventListener("scroll", () => {
+        if (state.merchantRenderLimit >= state.merchantLastTotal) return;
+        if (mList.scrollTop + mList.clientHeight >= mList.scrollHeight - 80) {
+          state.merchantRenderLimit += MERCHANT_BATCH;
+          renderMerchants();
+        }
+      }, { passive: true });
+    }
     $("resultHandle").addEventListener("click", () => {
       const box = $("result");
       const open = box.classList.toggle("open");

@@ -15,6 +15,22 @@
     return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   }
 
+  function isTaiwanWeekend(dateStr) {
+    const d = String(dateStr || taiwanToday());
+    const dt = new Date(d + "T00:00:00Z");
+    if (Number.isNaN(dt.getTime())) return false;
+    const day = dt.getUTCDay();
+    return day === 0 || day === 6;
+  }
+
+  function needsOptIn(rule) {
+    return Boolean(rule && (rule.requiresRegistration === true || rule.limited === true));
+  }
+
+  function ruleOptInKey(scopeId, rule) {
+    return [scopeId || "", rule.mode || "", rule.name || "", rule.validFrom || ""].join("::");
+  }
+
   function roundBy(mode, v) {
     v = Math.round(v * 1e6) / 1e6;
     if (mode === "round") return Math.round(v);
@@ -235,7 +251,7 @@
   // 計算一邊（信用卡或行動支付）的回饋
   function computeSide(rules, ctx) {
     const amount = ctx.amount;
-    const side = { items: [], excluded: null, value: 0, nominalRate: 0, matched: 0 };
+    const side = { items: [], optionalItems: [], excluded: null, value: 0, nominalRate: 0, matched: 0 };
     const matched = (rules || []).filter((r) => ruleMatches(r, ctx));
     side.matched = matched.length;
 
@@ -245,21 +261,41 @@
       return side;
     }
 
-    const base = pickBest(matched.filter((r) => r.mode === "base"));
-    const over = pickBest(matched.filter((r) => r.mode === "override"));
+    const useOptIn = ctx.optInKeys != null;
+    const optInSet = useOptIn ? (ctx.optInKeys instanceof Set ? ctx.optInKeys : new Set(ctx.optInKeys)) : null;
+    const scopeId = ctx.scopeId || "";
+    const activeMatched = [];
+    const optionalMatched = [];
+    matched.forEach((r) => {
+      if (r.mode === "exclude") return;
+      if (useOptIn && needsOptIn(r) && !optInSet.has(ruleOptInKey(scopeId, r))) {
+        optionalMatched.push(r);
+      } else {
+        activeMatched.push(r);
+      }
+    });
+
+    const optMeta = (r) => {
+      if (!useOptIn || !needsOptIn(r)) return null;
+      const key = ruleOptInKey(scopeId, r);
+      return { optInKey: key, optedIn: optInSet.has(key) };
+    };
+
+    const base = pickBest(activeMatched.filter((r) => r.mode === "base"));
+    const over = pickBest(activeMatched.filter((r) => r.mode === "override"));
     const primary = over || base;
     if (primary) {
       const applied = applyRule(primary, amount);
-      side.items.push(makeItem(primary, applied));
+      side.items.push(makeItem(primary, applied, optMeta(primary)));
       side.nominalRate += valueRate(primary);
       if (applied.capped && over && base) {
         const rest = amount - applied.spend;
-        side.items.push(makeItem(base, applyRule(base, rest), { fallback: true }));
+        side.items.push(makeItem(base, applyRule(base, rest), Object.assign({ fallback: true }, optMeta(base) || {})));
       }
     }
 
     const groups = {};
-    matched
+    activeMatched
       .filter((r) => r.mode === "bonus")
       .forEach((r, i) => {
         const key = r.group ? "g:" + r.group : "i:" + i;
@@ -267,8 +303,12 @@
       });
     Object.keys(groups).forEach((k) => {
       const r = groups[k];
-      side.items.push(makeItem(r, applyRule(r, amount)));
+      side.items.push(makeItem(r, applyRule(r, amount), optMeta(r)));
       side.nominalRate += valueRate(r);
+    });
+
+    optionalMatched.forEach((r) => {
+      side.optionalItems.push(makeItem(r, applyRule(r, amount), { optInKey: ruleOptInKey(scopeId, r), optedIn: false }));
     });
 
     side.value = round2(side.items.reduce((s, it) => s + it.reward * it.unitValue, 0));
@@ -329,9 +369,31 @@
       blocked: null,
       restrictionNote: "",
       bindableNote: "",
+      holidayNote: "",
     };
     const options = card ? resolveOptions(card, input.options) : {};
     base.options = options;
+
+    // 台新 Richart 假日刷：預設依台灣日期（週六日＝假日），平日僅計一般消費基本回饋 0.3%
+    let effectiveCardRules = card ? card.rules : [];
+    if (card && card.id === "taishin-richart" && options.scheme === "jiari") {
+      const holiday = typeof input.isHoliday === "boolean" ? input.isHoliday : isTaiwanWeekend(today);
+      base.isHoliday = holiday;
+      if (!holiday) {
+        effectiveCardRules = (card.rules || []).filter((r) => {
+          const schemeCond = r.when && r.when.cardOptions && toArr(r.when.cardOptions.scheme);
+          if (r.mode === "override" && ((schemeCond && schemeCond.includes("jiari")) || /^假日刷/.test(r.name || ""))) {
+            return false;
+          }
+          return true;
+        });
+        base.holidayNote = "假日刷僅節假日適用，平日不套用 2%／1.3%，改計一般消費基本回饋 0.3%。";
+      }
+    }
+
+    const optInKeys = input.optInKeys != null ? input.optInKeys : null;
+    const cardScope = card ? "card:" + card.id : "";
+    const payScope = pay ? "pay:" + pay.id : "";
 
     const compat = checkCombination(config, { cardId: card ? card.id : null, paymentId: pay ? pay.id : null, merchantId: merchant.id }, idx);
     base.bindableNote = compat.bindableNote || "";
@@ -353,29 +415,31 @@
 
     // 1) 只選信用卡 → 直接刷卡
     if (card && !pay) {
-      const ctx = { merchant, amount, today, paymentId: DIRECT, cardId: card.id, options };
+      const ctx = { merchant, amount, today, paymentId: DIRECT, cardId: card.id, options, optInKeys, scopeId: cardScope };
       base.mode = "card";
-      base.components.push({ role: "card", title: `${card.bank} ${card.name}`, subtitle: "直接刷卡", side: computeSide(card.rules, ctx) });
+      base.components.push({ role: "card", title: `${card.bank} ${card.name}`, subtitle: "直接刷卡", side: computeSide(effectiveCardRules, ctx) });
       return finish(base, amount);
     }
 
     // 2) 信用卡 + 行動支付
     if (card && pay) {
       base.mode = "card+payment";
-      const cardCtx = { merchant, amount, today, paymentId: pay.id, cardId: card.id, options };
-      const cardSide = computeSide(card.rules, cardCtx);
-      const payCtx = { merchant, amount, today, paymentId: pay.id, cardId: card.id, options };
+      const cardCtx = { merchant, amount, today, paymentId: pay.id, cardId: card.id, options, optInKeys, scopeId: cardScope };
+      const cardSide = computeSide(effectiveCardRules, cardCtx);
+      const payCtx = { merchant, amount, today, paymentId: pay.id, cardId: card.id, options, optInKeys, scopeId: payScope };
       const paySide = computeSide(paymentRules(pay, ["card"]), payCtx);
       base.components.push({ role: "card", title: `${card.bank} ${card.name}`, subtitle: `綁定 ${pay.name} 付款`, side: cardSide });
       base.components.push({ role: "payment", title: pay.name, subtitle: "行動支付本身回饋", side: paySide });
       finish(base, amount);
+
+      if (paySide.excluded) return base;
 
       const currentScore = amount > 0 ? base.totalValue : base.nominalRate;
       const scoreLabel = amount > 0 ? "" : "（回饋率）";
 
       // 帳戶限定回饋提示
       accountNames(pay, payCtx).forEach((acc) => {
-        const accSide = computeSide(paymentRules(pay, ["account"], acc), { merchant, amount, today, paymentId: pay.id, cardId: null, options: {} });
+        const accSide = computeSide(paymentRules(pay, ["account"], acc), { merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, optInKeys, scopeId: payScope });
         if (accSide.excluded || accSide.nominalRate <= 0) return;
         const s = score(accSide, amount);
         const accEff = amount > 0 ? (accSide.value / amount) * 100 : accSide.nominalRate;
@@ -414,26 +478,28 @@
         }
       });
 
-      // 指定信用卡綁定加碼提示（目前選的卡不在名單內）
-      (pay.rules || []).forEach((r) => {
-        if (r.mode === "exclude" || num(r.ratePercent, 0) <= 0) return;
-        if ((r.fundingSource || "any") !== "card") return;
-        const only = toArr(r.when && r.when.cards);
-        if (!only || only.includes(card.id)) return;
-        if (!ruleMatches(r, Object.assign({}, payCtx, { ignoreCards: true }))) return;
-        const names = only.map((id) => (idx.cardById[id] ? `${idx.cardById[id].bank}${idx.cardById[id].name}` : id)).join("、");
-        base.tips.push({
-          type: "info",
-          title: "綁定指定信用卡可再加碼",
-          text: `「${pay.name}」的「${r.name}」（${fmtRate(num(r.ratePercent, 0))}%）需綁定：${names}。`,
+      // 指定信用卡綁定加碼提示（目前選的卡不在名單內，且未被排除）
+      if (!cardSide.excluded) {
+        (pay.rules || []).forEach((r) => {
+          if (r.mode === "exclude" || num(r.ratePercent, 0) <= 0) return;
+          if ((r.fundingSource || "any") !== "card") return;
+          const only = toArr(r.when && r.when.cards);
+          if (!only || only.includes(card.id)) return;
+          if (!ruleMatches(r, Object.assign({}, payCtx, { ignoreCards: true }))) return;
+          const names = only.map((id) => (idx.cardById[id] ? `${idx.cardById[id].bank}${idx.cardById[id].name}` : id)).join("、");
+          base.tips.push({
+            type: "info",
+            title: "綁定指定信用卡可再加碼",
+            text: `「${pay.name}」的「${r.name}」（${fmtRate(num(r.ratePercent, 0))}%）需綁定：${names}。`,
+          });
         });
-      });
+      }
       return base;
     }
 
     // 3) 只選行動支付 → 單查
     base.mode = "payment";
-    const ctx = { merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: true };
+    const ctx = { merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: true, optInKeys, scopeId: payScope };
     const mk = (key, label, desc, rules, evalCtx) => {
       const side = computeSide(rules, evalCtx || ctx);
       const total = side.value;
@@ -465,13 +531,13 @@
       const cardPool = paymentRules(pay, ["card"]);
       if (!mentioned.length) {
         base.scenarios.push(
-          mk("card", "綁定信用卡付款", "綁定信用卡付款時才有的回饋", cardPool, { merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: false })
+          mk("card", "綁定信用卡付款", "綁定信用卡付款時才有的回饋", cardPool, { merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: false, optInKeys, scopeId: payScope })
         );
       } else {
         const anySig = base.scenarios[0].side.items.map((it) => it.name + ":" + it.ratePercent).join("|");
         if (hasGeneric) {
           const genSc = mk("card-generic", "綁定一般信用卡付款", "綁定一般支援之信用卡付款時適用的回饋", cardPool, {
-            merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: false,
+            merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: false, optInKeys, scopeId: payScope,
           });
           const genSig = genSc.side.items.map((it) => it.name + ":" + it.ratePercent).join("|");
           if (genSig !== anySig) base.scenarios.push(genSc);
@@ -480,7 +546,7 @@
         mentioned.forEach((cid) => {
           if (!checkCombination(config, { cardId: cid, paymentId: pay.id, merchantId: merchant.id }, idx).allowed) return;
           const sc = mk("card-" + cid, "", "", cardPool, {
-            merchant, amount, today, paymentId: pay.id, cardId: cid, options: {}, ignoreCards: false,
+            merchant, amount, today, paymentId: pay.id, cardId: cid, options: {}, ignoreCards: false, optInKeys, scopeId: payScope,
           });
           const sig = (sc.side.excluded ? "X:" + sc.side.excluded.name : sc.side.items.map((it) => it.name + ":" + it.ratePercent).join("|"));
           if (sig === anySig) return;
@@ -543,6 +609,8 @@
     resolveOptions,
     matchesQuery,
     taiwanToday,
+    isTaiwanWeekend,
+    ruleOptInKey,
     computeSide,
     getRestriction,
     getAllowedCards,

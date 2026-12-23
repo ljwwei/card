@@ -33,7 +33,10 @@
 
       <section class="step panel" id="stepMerchant">
         <h2><span class="num">3</span>付款的店家</h2>
-        <input class="input" id="merchantSearch" type="search" placeholder="搜尋店家，例如：7-11、全聯、星巴克" autocomplete="off" />
+        <div class="search-row">
+          <input class="input" id="merchantSearch" type="search" placeholder="搜尋店家，例如：7-11、全聯、星巴克" autocomplete="off" />
+          <button class="btn small search-clear" id="merchantSearchClear" type="button" hidden>清除</button>
+        </div>
         <div class="search-hint" id="merchantSearchHint" hidden></div>
         <div class="chips" id="categoryChips"></div>
         <div class="pill-wrap merchant-quick" id="merchantQuick"></div>
