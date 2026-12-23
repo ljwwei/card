@@ -23,8 +23,12 @@
     return day === 0 || day === 6;
   }
 
+  function isWeekdayLimited(rule) {
+    return Boolean(rule && /週[一二三四五六日]+/.test(String(rule.name || "")));
+  }
+
   function needsOptIn(rule) {
-    return Boolean(rule && (rule.requiresRegistration === true || rule.limited === true));
+    return Boolean(rule && (rule.requiresRegistration === true || rule.limited === true || isWeekdayLimited(rule)));
   }
 
   function ruleOptInKey(scopeId, rule) {
@@ -268,6 +272,7 @@
         note: rule.note || "",
         requiresRegistration: !!rule.requiresRegistration,
         limited: rule.limited === true,
+        weekdayLimited: isWeekdayLimited(rule),
         minAmount: rule.when && rule.when.minAmount != null ? rule.when.minAmount : null,
         validUntil: rule.validUntil || "",
         fallback: false,
@@ -662,6 +667,7 @@
     matchesQuery,
     taiwanToday,
     isTaiwanWeekend,
+    isWeekdayLimited,
     ruleOptInKey,
     computeSide,
     getRestriction,

@@ -771,6 +771,7 @@
     if (it.limited) badges.push(h("span", { class: "badge bad" }, "限量"));
     if (it.minAmount != null) badges.push(h("span", { class: "badge" }, `單筆滿 ${money(it.minAmount)} 元`));
     if (it.validUntil) badges.push(h("span", { class: "badge" }, `至 ${it.validUntil}`));
+    extractWeekdayTags([it.name]).forEach((wt) => badges.push(h("span", { class: "badge" }, wt)));
     if (it.requiredAccount) badges.push(h("span", { class: "badge good" }, `帳戶：${it.requiredAccount}`));
     if (it.conflictLabel) badges.push(h("span", { class: "badge accent" }, it.conflictLabel));
 
@@ -789,7 +790,10 @@
             "data-optin-key": it.optInKey,
             onchange: (e) => toggleOptIn(it.optInKey, e.target.checked),
           }),
-          h("span", {}, isOptional ? "已登錄／符合資格（勾選後計入總額）" : "已登錄／符合資格（已計入總額）"))
+          h("span", {},
+            it.weekdayLimited
+              ? (isOptional ? "符合星期／已登錄資格（勾選後計入總額）" : "符合星期／已登錄資格（已計入總額）")
+              : (isOptional ? "已登錄／符合資格（勾選後計入總額）" : "已登錄／符合資格（已計入總額）")))
       : null;
 
     const calcText = amount > 0
@@ -812,16 +816,21 @@
 
   function renderAccountTipDetails(acctTips, amount) {
     const nodes = [];
+    const seen = new Set();
     acctTips.forEach((t) => {
       if (!t.side) return;
       const items = (t.side.items || []).concat(t.side.optionalItems || []);
       items.forEach((it) => {
+        const acc = it.requiredAccount || t.accountName || "";
+        const dedupKey = `${it.name}::${acc}`;
+        if (seen.has(dedupKey)) return;
+        seen.add(dedupKey);
         nodes.push(
           renderItem(
             Object.assign({}, it, {
               optInKey: null,
               isAcctItem: true,
-              requiredAccount: it.requiredAccount || t.accountName || "",
+              requiredAccount: acc,
             }),
             amount,
             true
@@ -1265,17 +1274,17 @@
   }
 
   function applyComboToCalc(cardId, paymentId, resolvedOptions) {
-    // 保留 compare 目前狀態，並把此次套用的店家／搜尋名稱／金額寫入 calc 狀態
+    // 保留 compare 目前狀態，並把此次套用的店家／金額寫入 calc 狀態且清除搜尋殘留
     saveModeSnapshot("compare");
     const cmpSnap = state.modeState.compare;
-    const transferMerchant = cmpSnap.merchantId ? state.idx.merchantById[cmpSnap.merchantId] : null;
     state.modeState.calc = Object.assign(defaultModeSnapshot(), {
       merchantId: cmpSnap.merchantId,
-      merchantQuery: transferMerchant ? transferMerchant.name : "",
+      merchantQuery: "",
       amount: cmpSnap.amount,
       amountRaw: cmpSnap.amountRaw || (cmpSnap.amount ? cmpSnap.amount.toLocaleString("en-US") : ""),
       amountError: "",
     });
+    clearCardSearch();
     state.cardId = cardId;
     state.noCard = false;
     state.paymentId = paymentId || null;
@@ -1457,6 +1466,7 @@
           ? "直接刷卡"
           : (state.idx.payById[pf] ? state.idx.payById[pf].name : pf);
 
+    const scopePlaceholder = h("div", { class: "compare-scope" + (useHeldOnly ? "" : " is-all") });
     body.append(
       h("div", { class: "compare-head" },
         h("div", {},
@@ -1465,16 +1475,11 @@
             hasAmount
               ? `消費金額 NT$ ${spendFmt(state.amount)}・支付方式：${payFilterLabel}（CUBE／Richart 自動試遍所有方案）`
               : `支付方式：${payFilterLabel}・未輸入金額時依名目回饋率排序（CUBE／Richart 自動試遍所有方案）`))),
-      h("div", { class: "compare-scope" + (useHeldOnly ? "" : " is-all") },
-        h("span", {},
-          useHeldOnly
-            ? `僅排行持有卡（${targetCards.length} 張）`
-            : `尚未設定持有卡片，目前顯示全部 ${targetCards.length} 張卡排行。`),
-        h("button", { class: "btn small", type: "button", onclick: openMyCardsModal },
-          useHeldOnly ? "管理我的卡片" : "設定我的卡片"))
+      scopePlaceholder
     );
 
     if (!targetCards.length) {
+      scopePlaceholder.append(h("span", {}, "已檢查 0 張，0 張可用、0 張不可用"));
       body.append(h("div", { class: "res-empty" }, "目前沒有可比較的信用卡資料。"));
       return;
     }
@@ -1493,11 +1498,8 @@
       const isConfigured = Object.prototype.hasOwnProperty.call(state.myCards, card.id);
       const baseOpts = E.resolveOptions(card, sanitizeMyCardOpts(card.id, isConfigured ? state.myCards[card.id] : {}));
       const planOpt = (card.options || []).find((o) => isSwitchablePlanOption(card, o));
-      const filteredChoices = planOpt && Array.isArray(planOpt.choices)
-        ? planOpt.choices.filter((ch) => !(card.id === "cathay-cube" && (ch.value === "birthday" || ch.value === "jcb-winter")))
-        : [];
-      const planTrials = filteredChoices.length
-        ? filteredChoices.map((ch) => ({
+      const planTrials = planOpt && Array.isArray(planOpt.choices) && planOpt.choices.length
+        ? planOpt.choices.map((ch) => ({
             key: planOpt.key,
             value: ch.value,
             label: ch.label.replace(/（[^）]*）/g, "").trim(),
@@ -1538,6 +1540,7 @@
           combos.push({
             pid,
             payLabel,
+            planValue: planTrial ? planTrial.value : "",
             planLabel: planTrial ? planTrial.label : "",
             opts: trialOpts,
             res,
@@ -1583,6 +1586,14 @@
       });
     });
 
+    scopePlaceholder.replaceChildren(
+      h("span", {},
+        `已檢查 ${targetCards.length} 張${useHeldOnly ? "持有卡" : ""}，${validRows.length} 張可用、${unavailableRows.length} 張不可用` +
+        (useHeldOnly ? "" : "（可設定「我的卡片」縮小範圍）")),
+      h("button", { class: "btn small", type: "button", onclick: openMyCardsModal },
+        useHeldOnly ? "管理我的卡片" : "設定我的卡片")
+    );
+
     validRows.sort((a, b) => {
       if (Math.abs(b.best.score - a.best.score) > 1e-9) return b.best.score - a.best.score;
       if (Math.abs(b.best.rawScore - a.best.rawScore) > 1e-9) return b.best.rawScore - a.best.rawScore;
@@ -1626,14 +1637,20 @@
       });
 
       const tags = [];
+      if (row.card.id === "cathay-cube" && row.best.planValue === "birthday") {
+        tags.push(h("span", { class: "badge warn" }, "慶生月限定"));
+      } else if (row.card.id === "cathay-cube" && row.best.planValue === "jcb-winter") {
+        tags.push(h("span", { class: "badge warn" }, "期間限定"));
+      }
       const optNamesSet = new Set(optionalItems.map((it) => it.name));
-      const weekdayTags = extractWeekdayTags(mainRuleNames);
+      const weekdayTags = extractWeekdayTags(mainRuleNames.concat(optionalItems.map((it) => it.name)));
       weekdayTags.forEach((wt) => tags.push(h("span", { class: "badge" }, wt)));
       if (isTied) {
         tags.push(h("span", { class: "badge accent" }, "並列"));
       }
       let annotatedOptionalItems = optionalItems;
-      const optExpanded = optionalItems.length > 0 && state.compareOptExpanded.has(row.card.id);
+      let showOptBtn = false;
+      let optExpanded = false;
       if (optionalItems.length) {
         const valOf = (it) => (hasAmount ? it.reward * it.unitValue : it.ratePercent);
         const byGroup = new Map();
@@ -1663,22 +1680,27 @@
           const peerNames = peers.map((x) => x.name).join("、");
           return Object.assign({}, it, { conflictLabel: `與「${peerNames}」擇優` });
         });
-        const optLabel = hasAmount
-          ? `尚可爭取（${optionalItems.length}項）+${money(optMax)}${optExpanded ? " ▴" : " ▾"}`
-          : `尚可爭取（${optionalItems.length}項）${optExpanded ? " ▴" : " ▾"}`;
-        tags.push(
-          h("button", {
-            class: "optin-expand-btn",
-            type: "button",
-            "data-compare-opt-toggle": row.card.id,
-            "aria-expanded": String(optExpanded),
-            onclick: () => {
-              if (state.compareOptExpanded.has(row.card.id)) state.compareOptExpanded.delete(row.card.id);
-              else state.compareOptExpanded.add(row.card.id);
-              renderCompare();
-            },
-          }, optLabel)
-        );
+        // 尚可爭取 +0 隱藏
+        showOptBtn = !hasAmount || optMax > 0;
+        optExpanded = showOptBtn && state.compareOptExpanded.has(row.card.id);
+        if (showOptBtn) {
+          const optLabel = hasAmount
+            ? `尚可爭取（${optionalItems.length}項）+${money(optMax)}${optExpanded ? " ▴" : " ▾"}`
+            : `尚可爭取（${optionalItems.length}項）${optExpanded ? " ▴" : " ▾"}`;
+          tags.push(
+            h("button", {
+              class: "optin-expand-btn",
+              type: "button",
+              "data-compare-opt-toggle": row.card.id,
+              "aria-expanded": String(optExpanded),
+              onclick: () => {
+                if (state.compareOptExpanded.has(row.card.id)) state.compareOptExpanded.delete(row.card.id);
+                else state.compareOptExpanded.add(row.card.id);
+                renderCompare();
+              },
+            }, optLabel)
+          );
+        }
       }
       // 尚可爭取與帳戶付款更優惠同一活動不重複顯示
       const acctBetterTips = (r.tips || [])
