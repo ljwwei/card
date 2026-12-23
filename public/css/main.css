@@ -345,14 +345,33 @@
 @media (prefers-color-scheme: dark) {
   .pay-primary-btn[aria-pressed="true"] { color: #0e1424; }
 }
-.pay-primary-btn.blocked[aria-pressed="true"] {
-  background: var(--bad-soft); border-color: var(--bad); color: var(--bad); box-shadow: none;
+.pay-primary-btn.blocked[aria-pressed="true"],
+.pay-group .pill.blocked[aria-pressed="true"] {
+  background: var(--bad-soft); border-color: var(--bad); border-style: solid; color: var(--bad); box-shadow: none; opacity: 1;
+}
+.pay-primary-btn.blocked[aria-pressed="true"] .pill-tag,
+.pay-group .pill.blocked[aria-pressed="true"] .pill-tag {
+  background: #fff; color: var(--bad); border: 1px solid rgba(192, 51, 43, 0.35);
+}
+@media (prefers-color-scheme: dark) {
+  .pay-primary-btn.blocked[aria-pressed="true"] .pill-tag,
+  .pay-group .pill.blocked[aria-pressed="true"] .pill-tag {
+    background: rgba(255, 255, 255, 0.14); color: var(--bad); border-color: rgba(255, 255, 255, 0.2);
+  }
 }
 .pay-group .pill[aria-pressed="true"] {
   background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700;
 }
+.pay-primary-btn[aria-pressed="true"]:not(.blocked) .pill-tag,
+.pay-group .pill[aria-pressed="true"]:not(.blocked) .pill-tag {
+  background: rgba(255, 255, 255, 0.92); color: var(--accent);
+}
 @media (prefers-color-scheme: dark) {
   .pay-group .pill[aria-pressed="true"] { color: #0e1424; }
+  .pay-primary-btn[aria-pressed="true"]:not(.blocked) .pill-tag,
+  .pay-group .pill[aria-pressed="true"]:not(.blocked) .pill-tag {
+    background: rgba(14, 20, 36, 0.2); color: #0e1424;
+  }
 }
 .compare-panel { min-width: 0; }
 .compare-body { padding: 18px; min-width: 0; }
