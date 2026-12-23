@@ -25,11 +25,44 @@
   const spendFmt = (v) => Math.round(v).toLocaleString("zh-TW");
 
   const MERCHANT_BATCH = 80;
+  const COMPARE_BATCH = 20;
+  const MY_CARDS_KEY = "card-rewards-my-cards-v1";
+
+  function isPersistentOption(opt) {
+    return !/領券|登錄/.test(String((opt && opt.label) || ""));
+  }
+
+  function loadMyCards() {
+    try {
+      const raw = localStorage.getItem(MY_CARDS_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && parsed.cards && typeof parsed.cards === "object") {
+        return parsed.cards;
+      }
+      return {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveMyCards(cardsMap) {
+    try {
+      localStorage.setItem(MY_CARDS_KEY, JSON.stringify({ cards: cardsMap }));
+    } catch {
+      /* ignore quota / privacy mode errors */
+    }
+  }
 
   const state = {
     config: { cards: [], paymentMethods: [], merchants: [], merchantCategories: [], paymentRestrictions: [], meta: {} },
     idx: E.buildIndex({}),
     loading: true,
+    mode: "calc",
+    myCards: loadMyCards(),
+    myCardsQuery: "",
+    compareExpanded: new Set(),
+    compareLimit: COMPARE_BATCH,
     cardId: null,
     noCard: false,
     options: {},
@@ -72,12 +105,34 @@
     if (input) input.value = "";
   }
 
+  function getHeldCardIds() {
+    return Object.keys(state.myCards).filter((id) => Boolean(state.idx.cardById[id]));
+  }
+
+  function updateMyCardsBadge() {
+    const count = getHeldCardIds().length;
+    const badge = $("myCardsCount");
+    if (badge) {
+      badge.textContent = String(count);
+      badge.hidden = count === 0;
+    }
+    const summary = $("myCardsSummary");
+    if (summary) {
+      summary.textContent = count > 0 ? `已設定 ${count} 張持有卡片` : "尚未勾選持有卡片";
+    }
+  }
+
   function rerenderAll() {
+    updateMyCardsBadge();
     renderCards();
     renderCardOptions();
     renderPayments();
     renderMerchants();
-    renderResult();
+    if (state.mode === "compare") {
+      renderCompare();
+    } else {
+      renderResult();
+    }
   }
 
   /* ------------------------------ 步驟 1：信用卡 ------------------------------ */
@@ -171,8 +226,10 @@
     if (opts && opts.clearCardSearch) clearCardSearch();
     if (id) {
       const card = state.idx.cardById[id];
-      const saved = state.cardOptionsMap[id] || {};
-      state.options = card ? E.resolveOptions(card, saved) : {};
+      const savedSession = state.cardOptionsMap[id] || {};
+      const savedMy = state.myCards[id] || {};
+      const merged = Object.assign({}, savedSession, savedMy);
+      state.options = card ? E.resolveOptions(card, merged) : {};
       state.cardOptionsMap[id] = Object.assign({}, state.options);
       // 切卡後若原本選的行動支付不可綁定新卡，立即切回直接刷卡避免殘留
       if (state.paymentId) {
@@ -540,12 +597,17 @@
     }
   }
 
+  function renderActiveView() {
+    if (state.mode === "compare") renderCompare();
+    else renderResult();
+  }
+
   function setAmount(n, syncInput) {
     const input = $("amount");
     state.amount = n;
     applyAmountValidity(input, "");
     if (syncInput) input.value = n ? n.toLocaleString("en-US") : "";
-    renderResult();
+    renderActiveView();
   }
 
   function initAmount() {
@@ -555,13 +617,13 @@
       if (!raw || raw === "-") {
         state.amount = 0;
         applyAmountValidity(input, "");
-        renderResult();
+        renderActiveView();
         return;
       }
       const parsed = parseAmountInput(input.value);
       state.amount = parsed.valid ? parsed.value : 0;
       applyAmountValidity(input, parsed.error);
-      renderResult();
+      renderActiveView();
     });
     input.addEventListener("blur", () => {
       const parsed = parseAmountInput(input.value);
@@ -569,7 +631,7 @@
       if (parsed.valid && parsed.value > 0) {
         input.value = parsed.value.toLocaleString("en-US");
       }
-      renderResult();
+      renderActiveView();
     });
     const q = $("quick");
     [100, 500, 1000, 3000, 5000, 10000, 30000].forEach((v) =>
@@ -888,6 +950,431 @@
     rerenderAll();
   }
 
+  /* ------------------------------ 模式切換 ------------------------------ */
+
+  function setMode(mode) {
+    state.mode = mode === "compare" ? "compare" : "calc";
+    const isCompare = state.mode === "compare";
+    const layout = $("layout");
+    if (layout) layout.classList.toggle("mode-compare", isCompare);
+    const calcBtn = $("modeCalcBtn");
+    const cmpBtn = $("modeCompareBtn");
+    if (calcBtn) {
+      calcBtn.classList.toggle("active", !isCompare);
+      calcBtn.setAttribute("aria-selected", String(!isCompare));
+    }
+    if (cmpBtn) {
+      cmpBtn.classList.toggle("active", isCompare);
+      cmpBtn.setAttribute("aria-selected", String(isCompare));
+    }
+    const cmpPanel = $("comparePanel");
+    if (cmpPanel) cmpPanel.hidden = !isCompare;
+    const mNum = $("merchantStepNum");
+    const aNum = $("amountStepNum");
+    if (mNum) mNum.textContent = isCompare ? "1" : "3";
+    if (aNum) aNum.textContent = isCompare ? "2" : "4";
+    const sub = $("topbarSub");
+    if (sub) {
+      sub.textContent = isCompare
+        ? "選擇店家與金額，一次比較持有卡片（或全部卡片）搭配直接刷卡與行動支付的最高回饋。"
+        : "依序選擇：信用卡 → 行動支付 → 店家 → 消費金額，立即算出回饋。";
+    }
+    if (isCompare) state.compareLimit = COMPARE_BATCH;
+    renderActiveView();
+  }
+
+  function applyComboToCalc(cardId, paymentId, resolvedOptions) {
+    state.cardId = cardId;
+    state.noCard = false;
+    state.paymentId = paymentId || null;
+    if (resolvedOptions) {
+      state.options = Object.assign({}, resolvedOptions);
+      state.cardOptionsMap[cardId] = Object.assign({}, resolvedOptions);
+    } else if (cardId) {
+      const card = state.idx.cardById[cardId];
+      state.options = card ? E.resolveOptions(card, state.myCards[cardId] || {}) : {};
+      state.cardOptionsMap[cardId] = Object.assign({}, state.options);
+    }
+    setMode("calc");
+    rerenderAll();
+    if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch { /* noop */ }
+    }
+  }
+
+  /* ------------------------------ 我的卡片設定 ------------------------------ */
+
+  function openMyCardsModal() {
+    const modal = $("myCardsModal");
+    if (!modal) return;
+    modal.hidden = false;
+    renderMyCardsModal();
+  }
+
+  function closeMyCardsModal() {
+    const modal = $("myCardsModal");
+    if (!modal) return;
+    modal.hidden = true;
+  }
+
+  function syncCardIfSelected(cardId) {
+    if (state.cardId === cardId) {
+      const card = state.idx.cardById[cardId];
+      if (card) {
+        const merged = Object.assign({}, state.cardOptionsMap[cardId] || {}, state.myCards[cardId] || {});
+        state.options = E.resolveOptions(card, merged);
+        state.cardOptionsMap[cardId] = Object.assign({}, state.options);
+      }
+    }
+  }
+
+  function renderMyCardsModal() {
+    updateMyCardsBadge();
+    const listBox = $("myCardsList");
+    if (!listBox) return;
+    listBox.replaceChildren();
+    if (state.loading) {
+      listBox.append(renderSkeleton([180, 150, 200, 160]));
+      return;
+    }
+    const q = state.myCardsQuery;
+    const cards = state.config.cards.filter((c) =>
+      E.matchesQuery([c.bank, c.name, c.bank + c.name].concat(c.aliases || []).join(" "), q)
+    );
+    if (!cards.length) {
+      listBox.append(h("div", { class: "empty-note" }, "找不到符合的信用卡。"));
+      return;
+    }
+
+    const groups = new Map();
+    cards.forEach((c) => {
+      if (!groups.has(c.bank)) groups.set(c.bank, []);
+      groups.get(c.bank).push(c);
+    });
+
+    groups.forEach((cs, bank) => {
+      listBox.append(h("div", { class: "mc-group-title" }, bank));
+      cs.forEach((c) => {
+        const held = Object.prototype.hasOwnProperty.call(state.myCards, c.id);
+        const persistOpts = (c.options || []).filter(isPersistentOption);
+        const savedOpts = held ? (state.myCards[c.id] || {}) : {};
+        const resolved = E.resolveOptions(c, savedOpts);
+
+        const itemChildren = [
+          h("label", { class: "mc-check" },
+            h("input", {
+              type: "checkbox",
+              checked: held,
+              "data-my-card-id": c.id,
+              onchange: (e) => {
+                if (e.target.checked) {
+                  const defaults = {};
+                  persistOpts.forEach((o) => { defaults[o.key] = resolved[o.key]; });
+                  state.myCards[c.id] = defaults;
+                } else {
+                  delete state.myCards[c.id];
+                }
+                saveMyCards(state.myCards);
+                syncCardIfSelected(c.id);
+                renderMyCardsModal();
+                renderActiveView();
+              },
+            }),
+            h("span", {}, `${c.bank} ${c.name}`)),
+        ];
+
+        if (held && persistOpts.length) {
+          itemChildren.push(
+            h("div", { class: "mc-opts" },
+              persistOpts.map((opt) =>
+                h("div", {},
+                  h("div", { class: "mc-opt-label" }, opt.label),
+                  h("div", { class: "pill-wrap" },
+                    (opt.choices || []).map((ch) =>
+                      h("button", {
+                        class: "pill",
+                        type: "button",
+                        "aria-pressed": String(resolved[opt.key] === ch.value),
+                        onclick: () => {
+                          if (!state.myCards[c.id]) state.myCards[c.id] = {};
+                          state.myCards[c.id][opt.key] = ch.value;
+                          saveMyCards(state.myCards);
+                          syncCardIfSelected(c.id);
+                          renderMyCardsModal();
+                          renderActiveView();
+                        },
+                      }, ch.label))))))
+          );
+        }
+
+        listBox.append(h("div", { class: "mc-item" + (held ? " checked" : "") }, itemChildren));
+      });
+    });
+  }
+
+  /* ------------------------------ 店家比回饋 ------------------------------ */
+
+  function optionSummaryLabel(card, opts, isConfigured) {
+    const persistOpts = (card.options || []).filter(isPersistentOption);
+    if (!persistOpts.length) return "";
+    const parts = [];
+    persistOpts.forEach((opt) => {
+      const ch = (opt.choices || []).find((x) => x.value === opts[opt.key]);
+      if (ch) parts.push(ch.label.replace(/（[^）]*）/g, "").trim());
+    });
+    if (!parts.length) return "";
+    return `${isConfigured ? "我的設定" : "預設選項"}：${parts.join("／")}`;
+  }
+
+  function renderCompare() {
+    const body = $("compareBody");
+    if (!body) return;
+    body.replaceChildren();
+    if (state.loading) {
+      body.append(h("div", { class: "res-empty" }, "正在載入最新回饋資料…"));
+      return;
+    }
+
+    if (state.merchantSearchNoResult && state.merchantQuery.trim()) {
+      const q = state.merchantQuery.trim();
+      body.append(
+        h("div", { class: "res-empty" },
+          h("div", { style: "font-weight:700;margin-bottom:6px;color:var(--text)" }, `找不到符合「${q}」的店家`),
+          h("div", { class: "small", style: "margin-bottom:12px" }, "請修正關鍵字、清除搜尋或改選一般消費。"),
+          h("div", { class: "pill-wrap", style: "justify-content:center" },
+            h("button", { class: "btn small", type: "button", onclick: () => clearMerchantSearch(true) }, "清除搜尋"),
+            h("button", { class: "btn small primary", type: "button", onclick: () => chooseMerchant(null) }, "改用一般消費")))
+      );
+      return;
+    }
+
+    const merchant = (state.merchantId && state.idx.merchantById[state.merchantId]) || E.GENERAL;
+    const hasAmount = state.amount > 0;
+    const heldIds = getHeldCardIds();
+    const useHeldOnly = heldIds.length > 0;
+    const targetCards = useHeldOnly
+      ? heldIds.map((id) => state.idx.cardById[id]).filter(Boolean)
+      : state.config.cards;
+
+    body.append(
+      h("div", { class: "compare-head" },
+        h("div", {},
+          h("h2", {}, `${merchant.name} 回饋排行`),
+          h("div", { class: "sub" },
+            hasAmount
+              ? `消費金額 NT$ ${spendFmt(state.amount)}・自動比較直接刷卡與各行動支付最佳組合`
+              : "未輸入金額時依名目回饋率排序；輸入金額可試算實際點數／金額與上限。"))),
+      h("div", { class: "compare-scope" + (useHeldOnly ? "" : " is-all") },
+        h("span", {},
+          useHeldOnly
+            ? `僅排行持有卡（${targetCards.length} 張）`
+            : `尚未設定持有卡片，目前顯示全部 ${targetCards.length} 張卡排行。`),
+        h("button", { class: "btn small", type: "button", onclick: openMyCardsModal },
+          useHeldOnly ? "管理我的卡片" : "設定我的卡片"))
+    );
+
+    if (!targetCards.length) {
+      body.append(h("div", { class: "res-empty" }, "目前沒有可比較的信用卡資料。"));
+      return;
+    }
+
+    const payCandidates = [null].concat(state.config.paymentMethods.map((p) => p.id));
+    const validRows = [];
+    const unavailableRows = [];
+    const emptyOptIn = new Set();
+
+    targetCards.forEach((card) => {
+      const isConfigured = Object.prototype.hasOwnProperty.call(state.myCards, card.id);
+      const opts = E.resolveOptions(card, isConfigured ? state.myCards[card.id] : {});
+      const combos = [];
+      let firstBlockedNote = "";
+
+      payCandidates.forEach((pid) => {
+        const res = E.calculate(state.config, {
+          cardId: card.id,
+          options: opts,
+          paymentId: pid,
+          merchantId: state.merchantId,
+          amount: state.amount,
+          isHoliday: state.isHoliday,
+          optInKeys: emptyOptIn,
+        }, state.idx);
+        if (res.blocked) {
+          if (!firstBlockedNote && pid === null) firstBlockedNote = res.blocked.note || res.blocked.title;
+          else if (!firstBlockedNote) firstBlockedNote = res.blocked.note || res.blocked.title;
+          return;
+        }
+        const payLabel = pid ? (state.idx.payById[pid] ? state.idx.payById[pid].name : pid) : "直接刷卡";
+        const score = hasAmount ? res.totalValue : res.nominalRate;
+        combos.push({ pid, payLabel, res, score });
+      });
+
+      if (!combos.length) {
+        unavailableRows.push({ card, reason: firstBlockedNote || "此店家不支援此卡片與現有支付組合" });
+        return;
+      }
+
+      combos.sort((a, b) => {
+        if (Math.abs(b.score - a.score) > 1e-9) return b.score - a.score;
+        if (a.pid === null && b.pid !== null) return -1;
+        if (b.pid === null && a.pid !== null) return 1;
+        return a.payLabel.localeCompare(b.payLabel, "zh-Hant");
+      });
+
+      validRows.push({
+        card,
+        opts,
+        isConfigured,
+        best: combos[0],
+        others: combos.slice(1),
+        optSummary: optionSummaryLabel(card, opts, isConfigured),
+      });
+    });
+
+    validRows.sort((a, b) => {
+      if (Math.abs(b.best.score - a.best.score) > 1e-9) return b.best.score - a.best.score;
+      return `${a.card.bank} ${a.card.name}`.localeCompare(`${b.card.bank} ${b.card.name}`, "zh-Hant");
+    });
+
+    const listEl = h("div", { class: "rank-list" });
+    const shownRows = validRows.length > state.compareLimit ? validRows.slice(0, state.compareLimit) : validRows;
+
+    shownRows.forEach((row, idx) => {
+      const rank = idx + 1;
+      const r = row.best.res;
+      const belowOne = hasAmount && r.totalValue === 0 && r.nominalRate > 0;
+      const valText = hasAmount ? (belowOne ? "未達 1 點" : `NT$ ${money(r.totalValue)}`) : pct(r.effectiveRate);
+      const rateText = hasAmount
+        ? (belowOne ? `名目 ${pct(r.nominalRate)}` : `約 ${pct(r.effectiveRate)}`)
+        : "名目回饋率";
+
+      const mainRuleNames = [];
+      const optionalItems = [];
+      (r.components || []).forEach((c) => {
+        if (c.side.excluded) mainRuleNames.push(`${c.role === "card" ? "卡片" : "支付"}排除`);
+        else {
+          (c.side.items || []).forEach((it) => mainRuleNames.push(it.name));
+          (c.side.optionalItems || []).forEach((it) => optionalItems.push(it));
+        }
+      });
+
+      const tags = [];
+      if (optionalItems.length) {
+        const optMax = optionalItems.reduce((s, it) => s + (hasAmount ? it.reward * it.unitValue : it.ratePercent), 0);
+        const optLabel = hasAmount
+          ? `尚可爭取 +${money(optMax)}（需登錄／限量）`
+          : `尚可爭取（${optionalItems.length} 項需登錄／限量）`;
+        tags.push(h("span", { class: "badge warn" }, optLabel));
+      }
+      if ((r.tips || []).some((t) => t.type === "better")) {
+        tags.push(h("span", { class: "badge good" }, "帳戶付款更優惠"));
+      }
+      if (r.holidayNote) {
+        tags.push(h("span", { class: "badge" }, "平日僅基本 0.3%"));
+      }
+
+      const expanded = state.compareExpanded.has(row.card.id);
+      const actionChildren = [
+        h("button", {
+          class: "btn small primary",
+          type: "button",
+          onclick: () => applyComboToCalc(row.card.id, row.best.pid, row.opts),
+        }, "套用到綜合試算"),
+      ];
+      if (row.others.length) {
+        actionChildren.push(
+          h("button", {
+            class: "btn small",
+            type: "button",
+            onclick: () => {
+              if (state.compareExpanded.has(row.card.id)) state.compareExpanded.delete(row.card.id);
+              else state.compareExpanded.add(row.card.id);
+              renderCompare();
+            },
+          }, expanded ? "收合其他組合" : `其他組合（${row.others.length}）`)
+        );
+      }
+
+      const cardChildren = [
+        h("div", { class: "rank-top" },
+          h("div", { class: "rank-num" }, String(rank)),
+          h("div", { class: "rank-main" },
+            h("div", { class: "rank-title" }, `${row.card.bank} ${row.card.name}`),
+            h("div", { class: "rank-meta" },
+              h("span", { class: "badge accent" }, row.best.payLabel),
+              row.optSummary && h("span", {}, row.optSummary))),
+          h("div", { class: "rank-score" },
+            h("div", { class: "rank-val" }, valText),
+            h("div", { class: "rank-rate" }, rateText))),
+        mainRuleNames.length > 0 && h("div", { class: "rank-detail" }, mainRuleNames.join(" ＋ ")),
+        tags.length > 0 && h("div", { class: "rank-tags" }, tags),
+        h("div", { class: "rank-actions" }, actionChildren),
+      ];
+
+      if (expanded && row.others.length) {
+        cardChildren.push(
+          h("div", { class: "rank-other-list" },
+            row.others.map((o) => {
+              const oBelow = hasAmount && o.res.totalValue === 0 && o.res.nominalRate > 0;
+              const oScoreText = hasAmount
+                ? (oBelow ? `未達 1 點（名目 ${pct(o.res.nominalRate)}）` : `NT$ ${money(o.res.totalValue)}（${pct(o.res.effectiveRate)}）`)
+                : pct(o.res.effectiveRate);
+              return h("button", {
+                class: "rank-other-row",
+                type: "button",
+                onclick: () => applyComboToCalc(row.card.id, o.pid, row.opts),
+              },
+              h("span", {}, o.payLabel),
+              h("span", { style: "font-weight:700" }, oScoreText));
+            }))
+        );
+      }
+
+      listEl.append(h("div", { class: "rank-card" + (rank === 1 ? " top1" : "") }, cardChildren));
+    });
+
+    body.append(listEl);
+
+    if (validRows.length > shownRows.length) {
+      const remain = validRows.length - shownRows.length;
+      body.append(
+        h("div", { class: "load-more-bar" },
+          h("span", {}, `已顯示 ${shownRows.length} / ${validRows.length} 張可用卡`),
+          h("span", { class: "pill-wrap" },
+            h("button", {
+              class: "btn small", type: "button",
+              onclick: () => {
+                state.compareLimit += COMPARE_BATCH;
+                renderCompare();
+              },
+            }, `顯示更多（剩餘 ${remain}）`),
+            h("button", {
+              class: "btn small", type: "button",
+              onclick: () => {
+                state.compareLimit = validRows.length;
+                renderCompare();
+              },
+            }, "全部顯示")))
+      );
+    }
+
+    if (unavailableRows.length) {
+      unavailableRows.sort((a, b) =>
+        `${a.card.bank} ${a.card.name}`.localeCompare(`${b.card.bank} ${b.card.name}`, "zh-Hant")
+      );
+      body.append(h("div", { class: "rank-section-title" }, `不可用於「${merchant.name}」（${unavailableRows.length} 張）`));
+      const unList = h("div", { class: "rank-list" });
+      unavailableRows.forEach((u) => {
+        unList.append(
+          h("div", { class: "rank-card is-unavailable" },
+            h("div", { class: "rank-title" }, `${u.card.bank} ${u.card.name}`),
+            h("div", { class: "rank-detail" }, `🚫 ${u.reason}`))
+        );
+      });
+      body.append(unList);
+    }
+  }
+
   function init() {
     $("cardSearch").addEventListener("input", (e) => {
       state.cardQuery = e.target.value;
@@ -908,7 +1395,7 @@
         state.merchantAutoResetMsg = "";
       }
       renderMerchants();
-      renderResult();
+      renderActiveView();
     });
     if (mClear) {
       mClear.addEventListener("click", () => clearMerchantSearch(true));
@@ -928,7 +1415,43 @@
       const open = box.classList.toggle("open");
       $("resultHandle").setAttribute("aria-expanded", String(open));
     });
+
+    const modeCalcBtn = $("modeCalcBtn");
+    const modeCompareBtn = $("modeCompareBtn");
+    if (modeCalcBtn) modeCalcBtn.addEventListener("click", () => setMode("calc"));
+    if (modeCompareBtn) modeCompareBtn.addEventListener("click", () => setMode("compare"));
+
+    const myCardsBtn = $("myCardsBtn");
+    const myCardsModal = $("myCardsModal");
+    const myCardsCloseBtn = $("myCardsCloseBtn");
+    const myCardsDoneBtn = $("myCardsDoneBtn");
+    const myCardsClearBtn = $("myCardsClearBtn");
+    const myCardsSearch = $("myCardsSearch");
+    if (myCardsBtn) myCardsBtn.addEventListener("click", openMyCardsModal);
+    if (myCardsCloseBtn) myCardsCloseBtn.addEventListener("click", closeMyCardsModal);
+    if (myCardsDoneBtn) myCardsDoneBtn.addEventListener("click", closeMyCardsModal);
+    if (myCardsModal) {
+      myCardsModal.addEventListener("click", (e) => {
+        if (e.target === myCardsModal) closeMyCardsModal();
+      });
+    }
+    if (myCardsClearBtn) {
+      myCardsClearBtn.addEventListener("click", () => {
+        state.myCards = {};
+        saveMyCards(state.myCards);
+        renderMyCardsModal();
+        rerenderAll();
+      });
+    }
+    if (myCardsSearch) {
+      myCardsSearch.addEventListener("input", (e) => {
+        state.myCardsQuery = e.target.value;
+        renderMyCardsModal();
+      });
+    }
+
     initAmount();
+    updateMyCardsBadge();
     load();
   }
 

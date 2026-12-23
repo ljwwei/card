@@ -377,8 +377,8 @@
     return result;
   }
 
-  function calculate(config, input) {
-    const idx = buildIndex(config);
+  function calculate(config, input, prebuiltIdx) {
+    const idx = prebuiltIdx || buildIndex(config);
     const today = input.today || taiwanToday();
     const amount = Number(input.amount) > 0 ? Number(input.amount) : 0;
     const merchant = (input.merchantId && idx.merchantById[input.merchantId]) || GENERAL;

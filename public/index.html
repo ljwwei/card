@@ -11,7 +11,14 @@
 <body>
   <header class="topbar">
     <h1>信用卡回饋計算</h1>
-    <p class="sub">依序選擇：信用卡 → 行動支付 → 店家 → 消費金額，立即算出回饋。</p>
+    <p class="sub" id="topbarSub">依序選擇：信用卡 → 行動支付 → 店家 → 消費金額，立即算出回饋。</p>
+    <div class="mode-bar">
+      <div class="mode-switch" role="tablist" aria-label="計算模式">
+        <button class="mode-btn active" id="modeCalcBtn" type="button" role="tab" aria-selected="true" data-mode="calc">綜合試算</button>
+        <button class="mode-btn" id="modeCompareBtn" type="button" role="tab" aria-selected="false" data-mode="compare">店家比回饋</button>
+      </div>
+      <button class="btn small my-cards-btn" id="myCardsBtn" type="button">我的卡片<span class="my-cards-badge" id="myCardsCount" hidden>0</span></button>
+    </div>
   </header>
 
   <div class="banner" id="banner" hidden><div class="inner" id="bannerInner"></div></div>
@@ -32,7 +39,7 @@
       </section>
 
       <section class="step panel" id="stepMerchant">
-        <h2><span class="num">3</span>付款的店家</h2>
+        <h2><span class="num" id="merchantStepNum">3</span>付款的店家</h2>
         <div class="search-row">
           <input class="input" id="merchantSearch" type="search" placeholder="搜尋店家，例如：7-11、全聯、星巴克" autocomplete="off" />
           <button class="btn small search-clear" id="merchantSearchClear" type="button" hidden>清除</button>
@@ -44,7 +51,7 @@
       </section>
 
       <section class="step panel" id="stepAmount">
-        <h2><span class="num">4</span>消費金額</h2>
+        <h2><span class="num" id="amountStepNum">4</span>消費金額</h2>
         <div class="amount-row">
           <span class="prefix">NT$</span>
           <input class="input amount-input" id="amount" type="text" inputmode="numeric" placeholder="輸入整數金額" autocomplete="off" />
@@ -61,7 +68,32 @@
       </button>
       <div class="result-body" id="resultBody"></div>
     </aside>
+
+    <aside class="compare-panel panel" id="comparePanel" aria-live="polite" hidden>
+      <div class="compare-body" id="compareBody"></div>
+    </aside>
   </main>
+
+  <div class="modal-backdrop" id="myCardsModal" hidden role="dialog" aria-modal="true" aria-labelledby="myCardsTitle">
+    <div class="modal-card panel">
+      <div class="modal-head">
+        <div>
+          <h2 id="myCardsTitle">我的卡片設定</h2>
+          <p class="muted small" id="myCardsSummary">尚未勾選持有卡片</p>
+        </div>
+        <button class="btn small" id="myCardsCloseBtn" type="button" aria-label="關閉">關閉</button>
+      </div>
+      <div class="modal-sub">
+        <p class="muted small">勾選持有卡片後可預設常態選項（方案、等級、帳單／自動扣繳條件等）。領券／登錄類選項維持試算時手動勾選。設定自動儲存在此瀏覽器。</p>
+        <input class="input" id="myCardsSearch" type="search" placeholder="篩選銀行或卡名" autocomplete="off" style="margin-top:8px" />
+      </div>
+      <div class="modal-list" id="myCardsList"></div>
+      <div class="modal-foot">
+        <button class="btn danger small" id="myCardsClearBtn" type="button">清除設定</button>
+        <button class="btn primary small" id="myCardsDoneBtn" type="button">完成</button>
+      </div>
+    </div>
+  </div>
 
   <footer class="site-footer">
     <span>資料更新日期：<b id="updatedDate">—</b></span>

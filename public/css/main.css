@@ -244,3 +244,151 @@
   .res-total .big { font-size: 1.8rem; }
   .site-footer { padding-bottom: 110px; }
 }
+
+/* ---- 模式切換與我的卡片按鈕 ---- */
+.mode-bar {
+  margin-top: 12px; display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+}
+.mode-switch {
+  display: inline-flex; padding: 3px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--border); gap: 4px;
+}
+.mode-btn {
+  min-height: 36px; padding: 4px 14px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--muted); font-weight: 700; font-size: 0.92rem;
+}
+.mode-btn.active {
+  background: var(--accent); color: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  .mode-btn.active { color: #0e1424; }
+}
+.my-cards-btn { gap: 6px; }
+.my-cards-badge {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px;
+  border-radius: 999px; background: var(--accent); color: #fff; font-size: 0.74rem; font-weight: 800;
+}
+@media (prefers-color-scheme: dark) {
+  .my-cards-badge { color: #0e1424; }
+}
+
+/* ---- 店家比回饋模式 ---- */
+.layout.mode-compare #stepCard,
+.layout.mode-compare #stepPay,
+.layout.mode-compare #result { display: none; }
+.compare-panel { min-width: 0; }
+.compare-body { padding: 18px; min-width: 0; }
+.compare-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+}
+.compare-head h2 { font-size: 1.1rem; }
+.compare-head .sub { font-size: 0.85rem; color: var(--muted); margin-top: 2px; }
+.compare-scope {
+  margin-bottom: 12px; padding: 9px 12px; border-radius: 10px;
+  background: var(--surface-2); font-size: 0.86rem; color: var(--muted);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.compare-scope.is-all { background: var(--accent-soft); color: var(--accent); }
+.rank-list { display: grid; gap: 10px; min-width: 0; }
+.rank-card {
+  border: 1px solid var(--border); border-radius: 12px; padding: 12px;
+  background: var(--surface); min-width: 0; overflow-wrap: anywhere;
+}
+.rank-card.top1 { border-color: var(--good); background: var(--good-soft); }
+.rank-card.is-unavailable {
+  opacity: 0.72; background: var(--surface-2); border-style: dashed;
+}
+.rank-top {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px; align-items: start;
+}
+.rank-num {
+  min-width: 28px; height: 28px; border-radius: 999px; display: inline-grid; place-items: center;
+  background: var(--surface-2); color: var(--muted); font-weight: 800; font-size: 0.84rem;
+}
+.rank-card.top1 .rank-num { background: var(--good); color: #fff; }
+.rank-main { min-width: 0; }
+.rank-title { font-weight: 800; font-size: 0.96rem; line-height: 1.35; }
+.rank-meta {
+  margin-top: 4px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+  font-size: 0.82rem; color: var(--muted);
+}
+.rank-score { text-align: right; white-space: nowrap; }
+.rank-val { font-size: 1.1rem; font-weight: 800; color: var(--accent); line-height: 1.2; }
+.rank-card.top1 .rank-val { color: var(--good); }
+.rank-rate { font-size: 0.8rem; color: var(--muted); font-weight: 700; }
+.rank-detail { margin-top: 6px; font-size: 0.82rem; color: var(--muted); line-height: 1.45; }
+.rank-tags { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.rank-actions {
+  margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border);
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+}
+.rank-other-list {
+  margin-top: 8px; display: grid; gap: 6px;
+}
+.rank-other-row {
+  width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;
+  background: var(--surface-2); display: flex; justify-content: space-between; gap: 8px;
+  align-items: center; font-size: 0.84rem; text-align: left;
+}
+.rank-other-row:hover { border-color: var(--accent); }
+.rank-section-title {
+  margin: 16px 0 8px; font-size: 0.86rem; font-weight: 700; color: var(--muted);
+}
+
+/* ---- 我的卡片設定 Modal ---- */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 50; background: rgba(10, 16, 30, 0.52);
+  display: grid; place-items: center; padding: 14px;
+}
+.modal-card {
+  width: 100%; max-width: 680px; max-height: 88vh; display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.modal-head {
+  padding: 16px 18px 10px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+}
+.modal-head h2 { font-size: 1.15rem; }
+.modal-sub { padding: 10px 18px 12px; border-bottom: 1px solid var(--border); }
+.modal-list {
+  flex: 1; overflow-y: auto; padding: 12px 18px; display: grid; gap: 8px;
+}
+.mc-group-title {
+  font-size: 0.8rem; font-weight: 700; color: var(--muted); margin-top: 8px;
+}
+.mc-group-title:first-child { margin-top: 0; }
+.mc-item {
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+  background: var(--surface);
+}
+.mc-item.checked {
+  border-color: var(--accent); background: var(--accent-soft);
+}
+.mc-check {
+  display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 700;
+}
+.mc-check input[type="checkbox"] {
+  width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0;
+}
+.mc-opts {
+  margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border);
+  display: grid; gap: 10px;
+}
+.mc-opt-label { font-size: 0.82rem; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+.modal-foot {
+  padding: 12px 18px; border-top: 1px solid var(--border);
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+}
+
+@media (max-width: 860px) {
+  .layout.mode-compare { padding-bottom: 28px; }
+  .compare-body { padding: 14px; }
+  .rank-top { grid-template-columns: auto minmax(0, 1fr); }
+  .rank-score { grid-column: 2; text-align: left; display: flex; gap: 8px; align-items: baseline; }
+  .modal-backdrop { padding: 8px; }
+  .modal-card { max-height: 92vh; }
+  .modal-head, .modal-sub, .modal-list, .modal-foot { padding-left: 14px; padding-right: 14px; }
+}
