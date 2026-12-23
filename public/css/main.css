@@ -223,6 +223,17 @@
   margin-top: 0; background: var(--surface); border: 1px dashed rgba(15, 138, 95, 0.4);
   overflow-wrap: anywhere;
 }
+.detail-section-title {
+  font-size: 0.8rem; font-weight: 800; color: var(--muted);
+  margin: 2px 2px 0;
+}
+.detail-section-title.optin { color: var(--warn); }
+.detail-section-title.acct { color: var(--good); }
+.acct-summary {
+  padding: 7px 10px; border-radius: 8px;
+  background: var(--good-soft); color: var(--good);
+  font-size: 0.84rem; font-weight: 700;
+}
 
 .tips { display: grid; gap: 10px; margin-top: 16px; }
 .tip { padding: 10px 12px; border-radius: 10px; border-left: 4px solid var(--accent); background: var(--accent-soft); font-size: 0.92rem; }

@@ -306,7 +306,7 @@
     state.cardId = id;
     state.noCard = id === null;
     state.merchantAutoResetMsg = "";
-    if (opts && opts.clearCardSearch) clearCardSearch();
+    if (id || (opts && opts.clearCardSearch)) clearCardSearch();
     if (id) {
       const card = state.idx.cardById[id];
       const savedSession = state.cardOptionsMap[id] || {};
@@ -666,10 +666,17 @@
   }
 
   function chooseMerchant(id) {
+    if (id !== state.merchantId) {
+      state.compareExpanded.clear();
+      state.compareOptExpanded.clear();
+      state.compareAcctExpanded.clear();
+      state.calcOptExpanded.clear();
+      state.calcAcctExpanded.clear();
+    }
     state.merchantId = id;
     state.merchantAutoResetMsg = "";
     state.merchantSearchNoResult = false;
-    if (id === null) clearMerchantSearch(false);
+    clearMerchantSearch(false);
     rerenderAll();
   }
 
@@ -814,12 +821,26 @@
     );
   }
 
-  function renderAccountTipDetails(acctTips, amount) {
+  function renderAccountTipDetails(acctTips, amount, showSectionTitle) {
     const nodes = [];
+    if (showSectionTitle) {
+      nodes.push(h("div", { class: "detail-section-title acct" }, "帳戶付款更優惠明細（改用帳戶取代信用卡）"));
+    }
     const seen = new Set();
+    const hasAmount = amount > 0;
     acctTips.forEach((t) => {
       if (!t.side) return;
-      const items = (t.side.items || []).concat(t.side.optionalItems || []);
+      const items = (t.side.items || []).concat(t.side.optionalItems || []).filter((it) =>
+        hasAmount ? it.reward * it.unitValue > 0 : it.ratePercent > 0
+      );
+      if (!items.length) return;
+      if (t.accountName) {
+        const effRate = hasAmount ? (t.side.value / amount) * 100 : t.side.nominalRate;
+        const summary = hasAmount
+          ? `改用「${t.accountName}」：總回饋約 ${pct(effRate)}（約 NT$ ${money(t.side.value)}，取代信用卡）`
+          : `改用「${t.accountName}」：總回饋約 ${pct(t.side.nominalRate)}（取代信用卡）`;
+        nodes.push(h("div", { class: "acct-summary" }, summary));
+      }
       items.forEach((it) => {
         const acc = it.requiredAccount || t.accountName || "";
         const dedupKey = `${it.name}::${acc}`;
@@ -843,7 +864,7 @@
 
   function renderSide(side, amount, expandKey) {
     if (side.excluded) {
-      return h("div", { class: "excl-note" }, `此情境不計回饋：${side.excluded.name}${side.excluded.note ? "（" + side.excluded.note + "）" : ""}`);
+      return h("div", { class: "excl-note" }, `此情境不計回饋：${side.excluded.name}${side.excluded.note ? "（" + sanitizePublicText(side.excluded.note) + "）" : ""}`);
     }
     const out = [];
     if (!side.items.length) {
@@ -851,10 +872,14 @@
     } else {
       side.items.forEach((it) => out.push(renderItem(it, amount, false)));
     }
-    if (side.optionalItems && side.optionalItems.length) {
+    const hasAmount = amount > 0;
+    const nonZeroOpt = (side.optionalItems || []).filter((it) =>
+      hasAmount ? it.reward * it.unitValue > 0 : it.ratePercent > 0
+    );
+    if (nonZeroOpt.length) {
       const key = expandKey || "default";
       const isExpanded = state.calcOptExpanded.has(key);
-      const count = side.optionalItems.length;
+      const count = nonZeroOpt.length;
       out.push(
         h("div", { class: "optin-section" },
           h("button", {
@@ -869,7 +894,8 @@
             },
           }, `尚可爭取（${count}項，未計入總額）${isExpanded ? " ▴" : " ▾"}`),
           isExpanded && h("div", { class: "optin-detail-list" },
-            side.optionalItems.map((it) => renderItem(it, amount, true))))
+            h("div", { class: "detail-section-title optin" }, "尚可爭取明細（未計入主金額）"),
+            nonZeroOpt.map((it) => renderItem(it, amount, true))))
       );
     }
     return out;
@@ -1008,6 +1034,10 @@
         h("span", { class: "big" }, bigText),
         hasAmount && h("span", { class: "rate" }, rateText)),
       h("div", { class: "res-sub" }, subText),
+      r.card && r.card.id === "cathay-cube" && r.options && r.options.plan === "birthday" &&
+        h("div", { class: "inline-note warn", style: "margin-top:10px" }, "⚠️ 慶生月限定：須為持卡人生日當月且已切換「慶生月」方案。"),
+      r.card && r.card.id === "cathay-cube" && r.options && r.options.plan === "jcb-winter" &&
+        h("div", { class: "inline-note warn", style: "margin-top:10px" }, "⚠️ 期間限定：須持 JCB 卡且已切換「JCB冬日遊」方案。"),
       r.couponNote && h("div", { class: "inline-note warn", style: "margin-top:10px" }, "⚠️ " + r.couponNote),
       r.holidayNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ " + r.holidayNote),
       r.restrictionNote && h("div", { class: "inline-note info", style: "margin-top:10px" }, "ℹ️ 使用條件：" + sanitizePublicText(r.restrictionNote))
@@ -1228,7 +1258,7 @@
     ];
     const cmpHeldIds = getHeldCardIds();
     const checkPayBlocked = (val) => {
-      if (val === "__all__" || !state.merchantId) return { blocked: false, reason: "" };
+      if (val === "__all__" || !state.merchantId || state.merchantSearchNoResult) return { blocked: false, reason: "" };
       const pid = val === "direct" ? null : val;
       if (cmpHeldIds.length > 0) {
         let anyOk = false;
@@ -1479,7 +1509,7 @@
     );
 
     if (!targetCards.length) {
-      scopePlaceholder.append(h("span", {}, "已檢查 0 張，0 張可用、0 張不可用"));
+      scopePlaceholder.append(h("span", {}, "共 0 張收錄卡，0 張可用"));
       body.append(h("div", { class: "res-empty" }, "目前沒有可比較的信用卡資料。"));
       return;
     }
@@ -1588,7 +1618,7 @@
 
     scopePlaceholder.replaceChildren(
       h("span", {},
-        `已檢查 ${targetCards.length} 張${useHeldOnly ? "持有卡" : ""}，${validRows.length} 張可用、${unavailableRows.length} 張不可用` +
+        `共 ${targetCards.length} 張${useHeldOnly ? "持有卡" : "收錄卡"}，${validRows.length} 張可用` +
         (useHeldOnly ? "" : "（可設定「我的卡片」縮小範圍）")),
       h("button", { class: "btn small", type: "button", onclick: openMyCardsModal },
         useHeldOnly ? "管理我的卡片" : "設定我的卡片")
@@ -1638,30 +1668,33 @@
 
       const tags = [];
       if (row.card.id === "cathay-cube" && row.best.planValue === "birthday") {
-        tags.push(h("span", { class: "badge warn" }, "慶生月限定"));
+        tags.push(h("span", { class: "badge warn" }, "慶生月限定（持卡人生日當月且已切換方案）"));
       } else if (row.card.id === "cathay-cube" && row.best.planValue === "jcb-winter") {
-        tags.push(h("span", { class: "badge warn" }, "期間限定"));
+        tags.push(h("span", { class: "badge warn" }, "期間限定（須持 JCB 卡且已切換方案）"));
       }
-      const optNamesSet = new Set(optionalItems.map((it) => it.name));
-      const weekdayTags = extractWeekdayTags(mainRuleNames.concat(optionalItems.map((it) => it.name)));
+      const nonZeroOptItems = optionalItems.filter((it) =>
+        hasAmount ? it.reward * it.unitValue > 0 : it.ratePercent > 0
+      );
+      const optNamesSet = new Set(nonZeroOptItems.map((it) => it.name));
+      const weekdayTags = extractWeekdayTags(mainRuleNames.concat(nonZeroOptItems.map((it) => it.name)));
       weekdayTags.forEach((wt) => tags.push(h("span", { class: "badge" }, wt)));
       if (isTied) {
         tags.push(h("span", { class: "badge accent" }, "並列"));
       }
-      let annotatedOptionalItems = optionalItems;
+      let annotatedOptionalItems = nonZeroOptItems;
       let showOptBtn = false;
       let optExpanded = false;
-      if (optionalItems.length) {
+      if (nonZeroOptItems.length) {
         const valOf = (it) => (hasAmount ? it.reward * it.unitValue : it.ratePercent);
         const byGroup = new Map();
-        optionalItems.forEach((it) => {
+        nonZeroOptItems.forEach((it) => {
           if (!it.group) return;
           if (!byGroup.has(it.group)) byGroup.set(it.group, []);
           byGroup.get(it.group).push(it);
         });
         const bestByGroup = new Map();
         let optMax = 0;
-        optionalItems.forEach((it) => {
+        nonZeroOptItems.forEach((it) => {
           if (!it.group) {
             optMax += valOf(it);
             return;
@@ -1673,20 +1706,20 @@
         bestByGroup.forEach((bestIt) => {
           optMax += valOf(bestIt);
         });
-        annotatedOptionalItems = optionalItems.map((it) => {
+        annotatedOptionalItems = nonZeroOptItems.map((it) => {
           if (!it.group) return it;
           const peers = (byGroup.get(it.group) || []).filter((x) => x !== it);
           if (!peers.length) return it;
           const peerNames = peers.map((x) => x.name).join("、");
           return Object.assign({}, it, { conflictLabel: `與「${peerNames}」擇優` });
         });
-        // 尚可爭取 +0 隱藏
-        showOptBtn = !hasAmount || optMax > 0;
+        // 尚可爭取 +0 / +0% 隱藏
+        showOptBtn = optMax > 0;
         optExpanded = showOptBtn && state.compareOptExpanded.has(row.card.id);
         if (showOptBtn) {
           const optLabel = hasAmount
-            ? `尚可爭取（${optionalItems.length}項）+${money(optMax)}${optExpanded ? " ▴" : " ▾"}`
-            : `尚可爭取（${optionalItems.length}項）${optExpanded ? " ▴" : " ▾"}`;
+            ? `尚可爭取（${nonZeroOptItems.length}項）+${money(optMax)}${optExpanded ? " ▴" : " ▾"}`
+            : `尚可爭取（${nonZeroOptItems.length}項）${optExpanded ? " ▴" : " ▾"}`;
           tags.push(
             h("button", {
               class: "optin-expand-btn",
@@ -1775,8 +1808,9 @@
         mainRuleNames.length > 0 && h("div", { class: "rank-detail" }, mainRuleNames.join(" ＋ ")),
         tags.length > 0 && h("div", { class: "rank-tags" }, tags),
         optExpanded && h("div", { class: "optin-detail-list" },
+          h("div", { class: "detail-section-title optin" }, "尚可爭取明細（未計入主金額）"),
           annotatedOptionalItems.map((it) => renderItem(Object.assign({}, it, { optInKey: null }), state.amount, true))),
-        acctExpanded && renderAccountTipDetails(acctBetterTips, state.amount),
+        acctExpanded && renderAccountTipDetails(acctBetterTips, state.amount, true),
         h("div", { class: "rank-actions" }, actionChildren),
       ];
 
@@ -1867,6 +1901,7 @@
         state.merchantAutoResetMsg = "";
       }
       renderMerchants();
+      if (state.mode === "compare") renderComparePayList();
       renderActiveView();
     });
     if (mClear) {
