@@ -106,6 +106,8 @@
     compareExpanded: new Set(),
     compareOptExpanded: new Set(),
     calcOptExpanded: new Set(),
+    compareAcctExpanded: new Set(),
+    calcAcctExpanded: new Set(),
     compareLimit: COMPARE_BATCH,
     cardId: null,
     noCard: false,
@@ -735,6 +737,7 @@
     if (it.limited) badges.push(h("span", { class: "badge bad" }, "限量"));
     if (it.minAmount != null) badges.push(h("span", { class: "badge" }, `單筆滿 ${money(it.minAmount)} 元`));
     if (it.validUntil) badges.push(h("span", { class: "badge" }, `至 ${it.validUntil}`));
+    if (it.requiredAccount) badges.push(h("span", { class: "badge good" }, `帳戶：${it.requiredAccount}`));
     if (it.conflictLabel) badges.push(h("span", { class: "badge accent" }, it.conflictLabel));
 
     const capParts = [];
@@ -761,7 +764,7 @@
           : `${isOptional ? "有機會再得：" : ""}${spendFmt(it.spend)} 元 × ${pct(it.ratePercent)} = ${money(it.reward)} ${it.unit}`)
       : `回饋單位：${it.unit}`;
 
-    return h("div", { class: "item" + (it.fallback ? " fallback" : "") + (isOptional ? " optional" : "") },
+    return h("div", { class: "item" + (it.fallback ? " fallback" : "") + (isOptional ? " optional" : "") + (it.isAcctItem ? " acct-item" : "") },
       h("div", { class: "item-top" },
         h("div", { class: "item-name" }, it.name),
         h("div", { class: "item-rate" }, (isOptional ? "+" : "") + pct(it.ratePercent))),
@@ -771,6 +774,28 @@
       it.note && h("div", { class: "item-note" }, it.note),
       toggleEl
     );
+  }
+
+  function renderAccountTipDetails(acctTips, amount) {
+    const nodes = [];
+    acctTips.forEach((t) => {
+      if (!t.side) return;
+      const items = (t.side.items || []).concat(t.side.optionalItems || []);
+      items.forEach((it) => {
+        nodes.push(
+          renderItem(
+            Object.assign({}, it, {
+              optInKey: null,
+              isAcctItem: true,
+              requiredAccount: it.requiredAccount || t.accountName || "",
+            }),
+            amount,
+            true
+          )
+        );
+      });
+    });
+    return h("div", { class: "optin-detail-list" }, nodes);
   }
 
   function renderSide(side, amount, expandKey) {
@@ -972,10 +997,27 @@
     if (r.tips.length) {
       body.append(
         h("div", { class: "tips" },
-          r.tips.map((t) =>
-            h("div", { class: "tip " + t.type },
+          r.tips.map((t, ti) => {
+            const hasDetails = Boolean(t.side && ((t.side.items && t.side.items.length) || (t.side.optionalItems && t.side.optionalItems.length)));
+            const key = `tip:${r.card ? r.card.id : ""}:${r.payment ? r.payment.id : ""}:${r.merchant.id}:${t.accountName || ti}`;
+            const isExpanded = hasDetails && state.calcAcctExpanded.has(key);
+            const btnLabel = t.type === "better" ? "帳戶付款更優惠" : "帳戶付款明細";
+            return h("div", { class: "tip " + t.type },
               h("div", { class: "tip-title" }, (t.type === "better" ? "💡 " : "ℹ️ ") + t.title),
-              h("div", {}, t.text))))
+              h("div", {}, t.text),
+              hasDetails && h("button", {
+                class: "acct-expand-btn",
+                type: "button",
+                "data-calc-acct-toggle": key,
+                "aria-expanded": String(isExpanded),
+                onclick: () => {
+                  if (state.calcAcctExpanded.has(key)) state.calcAcctExpanded.delete(key);
+                  else state.calcAcctExpanded.add(key);
+                  renderResult();
+                },
+              }, `${btnLabel}${isExpanded ? " ▴" : " ▾"}`),
+              isExpanded && renderAccountTipDetails([t], r.amount));
+          }))
       );
     }
 
@@ -1535,8 +1577,25 @@
           }, optLabel)
         );
       }
-      if ((r.tips || []).some((t) => t.type === "better")) {
-        tags.push(h("span", { class: "badge good" }, "帳戶付款更優惠"));
+      const acctBetterTips = (r.tips || []).filter((t) => t.type === "better" && t.side);
+      const acctExpanded = acctBetterTips.length > 0 && state.compareAcctExpanded.has(row.card.id);
+      if (acctBetterTips.length) {
+        const acctLabel = acctBetterTips.length > 1
+          ? `帳戶付款更優惠（${acctBetterTips.length}項）${acctExpanded ? " ▴" : " ▾"}`
+          : `帳戶付款更優惠${acctExpanded ? " ▴" : " ▾"}`;
+        tags.push(
+          h("button", {
+            class: "acct-expand-btn",
+            type: "button",
+            "data-compare-acct-toggle": row.card.id,
+            "aria-expanded": String(acctExpanded),
+            onclick: () => {
+              if (state.compareAcctExpanded.has(row.card.id)) state.compareAcctExpanded.delete(row.card.id);
+              else state.compareAcctExpanded.add(row.card.id);
+              renderCompare();
+            },
+          }, acctLabel)
+        );
       }
       if (r.holidayNote) {
         tags.push(h("span", { class: "badge" }, "平日僅基本 0.3%"));
@@ -1583,6 +1642,7 @@
         tags.length > 0 && h("div", { class: "rank-tags" }, tags),
         optExpanded && h("div", { class: "optin-detail-list" },
           annotatedOptionalItems.map((it) => renderItem(Object.assign({}, it, { optInKey: null }), state.amount, true))),
+        acctExpanded && renderAccountTipDetails(acctBetterTips, state.amount),
         h("div", { class: "rank-actions" }, actionChildren),
       ];
 

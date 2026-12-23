@@ -209,6 +209,20 @@
   margin-top: 0; background: var(--surface); border: 1px dashed rgba(161, 92, 0, 0.38);
   overflow-wrap: anywhere;
 }
+.acct-expand-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(15, 138, 95, 0.35);
+  background: var(--good-soft); color: var(--good);
+  font-size: 0.78rem; font-weight: 700; line-height: 1.35; cursor: pointer;
+  max-width: 100%; text-align: left;
+}
+.acct-expand-btn:hover { border-color: var(--good); }
+.acct-expand-btn:focus-visible { outline: 2px solid var(--good); outline-offset: 1px; }
+.tip .acct-expand-btn { margin-top: 8px; }
+.optin-detail-list .item.acct-item {
+  margin-top: 0; background: var(--surface); border: 1px dashed rgba(15, 138, 95, 0.4);
+  overflow-wrap: anywhere;
+}
 
 .tips { display: grid; gap: 10px; margin-top: 16px; }
 .tip { padding: 10px 12px; border-radius: 10px; border-left: 4px solid var(--accent); background: var(--accent-soft); font-size: 0.92rem; }

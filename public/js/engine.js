@@ -262,6 +262,7 @@
         capSpend: rule.capSpend == null ? null : rule.capSpend,
         capPeriod: rule.capPeriod || "",
         group: rule.group || "",
+        requiredAccount: rule.requiredAccount || "",
         unit: rule.rewardUnit || "現金回饋",
         unitValue: unitValueOf(rule),
         note: rule.note || "",
@@ -507,6 +508,7 @@
             type: "better",
             title: `帳戶回饋更划算${scoreLabel}`,
             text: `在「${merchant.name}」改用「${pay.name}」並連結「${acc}」付款（不刷信用卡）${detail}。`,
+            accountName: acc,
             side: accSide,
           });
         } else {
@@ -522,6 +524,7 @@
             type: "info",
             title: "另有帳戶限定回饋",
             text: `「${pay.name}」連結「${acc}」付款${detail}，目前刷卡組合已不低於它。`,
+            accountName: acc,
             side: accSide,
           });
         }
