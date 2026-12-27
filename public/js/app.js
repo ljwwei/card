@@ -429,25 +429,34 @@
     const pills = [];
     let anyBlocked = !directCheck.allowed;
     state.config.paymentMethods.forEach((p) => {
-      const check = E.checkCombination(state.config, { cardId: state.cardId, paymentId: p.id, merchantId: state.merchantId }, state.idx);
-      // 選卡時依 bindableCards 過濾，不保留前卡專屬的行動支付
-      if (state.cardId && !check.allowed && check.reasonType === "unbindable") {
-        return;
-      }
-      const blocked = !check.allowed;
+      const merchantCheck = E.checkCombination(state.config, { cardId: null, paymentId: p.id, merchantId: state.merchantId }, state.idx);
+      const blocked = !merchantCheck.allowed;
       if (blocked) anyBlocked = true;
+      const bindLabel = getBindableBankLabel(p);
       let tag = "";
-      if (blocked) tag = check.reasonType === "unbindable" ? "不可綁此卡" : "不可用";
-      else if (check.accountOnly) tag = "限帳戶";
+      let tagClass = "pill-tag";
+      if (blocked) {
+        tag = "不受理";
+      } else if (merchantCheck.accountOnly) {
+        tag = "限帳戶";
+        tagClass = "pill-tag warn";
+      } else if (bindLabel) {
+        tag = bindLabel;
+      }
       const isSelected = state.paymentId === p.id;
+      const titleText = blocked
+        ? merchantCheck.note
+        : (merchantCheck.accountOnly && merchantCheck.restriction
+            ? E.formatRestrictionNote(merchantCheck.restriction.note, null)
+            : p.bindableNote || null);
       pills.push(
         h("button", {
           class: "pill" + (blocked ? " blocked" : ""),
           type: "button",
-          title: blocked ? check.note : (check.accountOnly && check.restriction ? E.formatRestrictionNote(check.restriction.note, null) : p.bindableNote || null),
+          title: titleText,
           "aria-pressed": String(isSelected),
           onclick: () => choosePayment(p.id),
-        }, p.name, tag && h("span", { class: "pill-tag" + (check.accountOnly && !blocked ? " warn" : "") }, tag))
+        }, p.name, tag && h("span", { class: tagClass }, tag))
       );
     });
 
@@ -1250,6 +1259,20 @@
     rerenderAll();
   }
 
+  function getBindableBankLabel(pm) {
+    if (!pm || !Array.isArray(pm.bindableCards) || !pm.bindableCards.length) return "";
+    const totalCards = (state.config.cards || []).length;
+    if (pm.bindableCards.length >= totalCards) return "";
+    const banks = [];
+    pm.bindableCards.forEach((cid) => {
+      const card = state.idx.cardById[cid];
+      if (!card || !card.bank) return;
+      const short = String(card.bank).replace(/^(台北|高雄)/, "").replace(/銀行$/, "");
+      if (short && !banks.includes(short)) banks.push(short);
+    });
+    return banks.length ? `限${banks.join("／")}卡` : "";
+  }
+
   function renderComparePayList() {
     const box = $("comparePayList");
     if (!box) return;
@@ -1258,26 +1281,12 @@
       return;
     }
     const primaryItems = [
-      { value: "__all__", label: "★全部支付取最佳", isAll: true },
-      { value: "direct", label: "直接刷卡", isAll: false },
+      { value: "__all__", label: "★全部支付取最佳", isAll: true, bindLabel: "" },
+      { value: "direct", label: "直接刷卡", isAll: false, bindLabel: "" },
     ];
-    const cmpHeldIds = getHeldCardIds();
     const checkPayBlocked = (val) => {
       if (val === "__all__" || !state.merchantId || state.merchantSearchNoResult) return { blocked: false, reason: "" };
       const pid = val === "direct" ? null : val;
-      if (cmpHeldIds.length > 0) {
-        let anyOk = false;
-        let firstNote = "";
-        for (const cid of cmpHeldIds) {
-          const c = E.checkCombination(state.config, { cardId: cid, paymentId: pid, merchantId: state.merchantId }, state.idx);
-          if (c.allowed) {
-            anyOk = true;
-            break;
-          }
-          if (!firstNote) firstNote = c.note || "此支付不受理";
-        }
-        return anyOk ? { blocked: false, reason: "" } : { blocked: true, reason: sanitizePublicText(firstNote) };
-      }
       const c = E.checkCombination(state.config, { cardId: null, paymentId: pid, merchantId: state.merchantId }, state.idx);
       return c.allowed ? { blocked: false, reason: "" } : { blocked: true, reason: sanitizePublicText(c.note || "此店家不受理此支付") };
     };
@@ -1285,10 +1294,11 @@
       const isSelected = state.comparePaymentFilter === it.value;
       const text = it.label;
       const chk = checkPayBlocked(it.value);
+      const tag = chk.blocked ? "不受理" : (it.bindLabel || "");
       return h("button", {
         class: "pill" + (isPrimary ? " pay-primary-btn" : "") + (chk.blocked ? " blocked" : ""),
         type: "button",
-        title: chk.blocked ? chk.reason : null,
+        title: chk.blocked ? chk.reason : (it.bindableNote || null),
         "data-compare-pay": it.value,
         "aria-pressed": String(isSelected),
         onclick: () => {
@@ -1298,12 +1308,14 @@
           renderMerchants();
           renderCompare();
         },
-      }, text, chk.blocked && h("span", { class: "pill-tag" }, "不受理"));
+      }, text, tag && h("span", { class: "pill-tag" }, tag));
     };
 
     const primaryRow = h("div", { class: "pay-primary-row two-col" }, primaryItems.map((it) => mkBtn(it, true)));
     const mobileRow = h("div", { class: "pill-wrap" },
-      state.config.paymentMethods.map((p) => mkBtn({ value: p.id, label: p.name, isAll: false }, false))
+      state.config.paymentMethods.map((p) =>
+        mkBtn({ value: p.id, label: p.name, isAll: false, bindLabel: getBindableBankLabel(p), bindableNote: p.bindableNote || "" }, false)
+      )
     );
     box.replaceChildren(primaryRow, mobileRow);
   }
@@ -1519,6 +1531,26 @@
       return;
     }
 
+    let rankCards = targetCards;
+    if (pf !== "__all__" && pf !== "direct") {
+      const pm = state.idx.payById[pf];
+      const merchantCheck = E.checkCombination(state.config, { cardId: null, paymentId: pf, merchantId: state.merchantId }, state.idx);
+      if (pm && Array.isArray(pm.bindableCards) && pm.bindableCards.length < state.config.cards.length && merchantCheck.allowed) {
+        const bindableSet = new Set(pm.bindableCards);
+        rankCards = targetCards.filter((c) => bindableSet.has(c.id));
+        if (useHeldOnly && !rankCards.length) {
+          const bindLabel = getBindableBankLabel(pm);
+          scopePlaceholder.append(h("span", {}, `我的卡片（${heldIds.length} 張）無可綁「${pm.name}」的卡${bindLabel ? `（${bindLabel}）` : ""}`));
+          body.append(
+            h("div", { class: "res-empty" },
+              h("div", { style: "font-weight:700;margin-bottom:6px;color:var(--text)" }, "我的卡片無可綁此支付的卡"),
+              h("div", { class: "small" }, `「${pm.name}」${bindLabel ? `${bindLabel}，` : ""}目前「我的卡片」設定中沒有符合的卡片。`))
+          );
+          return;
+        }
+      }
+    }
+
     const payCandidates =
       pf === "__all__"
         ? [null].concat(state.config.paymentMethods.map((p) => p.id))
@@ -1529,7 +1561,7 @@
     const unavailableRows = [];
     const emptyOptIn = new Set();
 
-    targetCards.forEach((card) => {
+    rankCards.forEach((card) => {
       const isConfigured = Object.prototype.hasOwnProperty.call(state.myCards, card.id);
       const baseOpts = E.resolveOptions(card, sanitizeMyCardOpts(card.id, isConfigured ? state.myCards[card.id] : {}));
       const planOpt = (card.options || []).find((o) => isSwitchablePlanOption(card, o));
