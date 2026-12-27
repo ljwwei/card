@@ -676,7 +676,6 @@
     state.merchantId = id;
     state.merchantAutoResetMsg = "";
     state.merchantSearchNoResult = false;
-    clearMerchantSearch(false);
     rerenderAll();
   }
 
@@ -1147,6 +1146,8 @@
       };
       state.idx = E.buildIndex(state.config);
       $("updatedDate").textContent = data.updatedDate || "尚未更新";
+      const visitEl = $("visitCount");
+      if (visitEl) visitEl.textContent = typeof data.total === "number" ? data.total.toLocaleString("zh-TW") : "—";
       const verEl = $("dataVersion");
       if (verEl) verEl.textContent = data.version ? `v${data.version}` : "—";
       const discEl = $("footerDisclaimer");
@@ -1159,6 +1160,8 @@
       }
     } catch {
       showBanner("資料載入失敗，請檢查網路後重試。", true, true);
+      const visitEl = $("visitCount");
+      if (visitEl) visitEl.textContent = "—";
     } finally {
       state.loading = false;
     }

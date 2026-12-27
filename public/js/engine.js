@@ -653,10 +653,14 @@
     return base;
   }
 
+  function normalizeSearchText(s) {
+    return String(s || "").trim().toLowerCase().replace(/臺/g, "台");
+  }
+
   function matchesQuery(haystack, query) {
-    const q = String(query || "").trim().toLowerCase();
+    const q = normalizeSearchText(query);
     if (!q) return true;
-    const h = String(haystack || "").toLowerCase();
+    const h = normalizeSearchText(haystack);
     return q.split(/\s+/).every((t) => h.includes(t));
   }
 
