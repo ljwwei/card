@@ -423,7 +423,7 @@
         title: directCheck.allowed ? null : directCheck.note,
         "aria-pressed": String(directSelected),
         onclick: () => choosePayment(null),
-      }, (directSelected ? "●" : "") + "直接刷卡", !directCheck.allowed && h("span", { class: "pill-tag" }, "不可用"))
+      }, "直接刷卡", !directCheck.allowed && h("span", { class: "pill-tag" }, "不可用"))
     );
 
     const pills = [];
@@ -1283,7 +1283,7 @@
     };
     const mkBtn = (it, isPrimary) => {
       const isSelected = state.comparePaymentFilter === it.value;
-      const text = it.isAll ? it.label : (isSelected ? "●" : "") + it.label;
+      const text = (it.isAll || isPrimary) ? it.label : (isSelected ? "●" : "") + it.label;
       const chk = checkPayBlocked(it.value);
       return h("button", {
         class: "pill" + (isPrimary ? " pay-primary-btn" : "") + (chk.blocked ? " blocked" : ""),
