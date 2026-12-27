@@ -447,7 +447,7 @@
           title: blocked ? check.note : (check.accountOnly && check.restriction ? E.formatRestrictionNote(check.restriction.note, null) : p.bindableNote || null),
           "aria-pressed": String(isSelected),
           onclick: () => choosePayment(p.id),
-        }, (isSelected ? "●" : "") + p.name, tag && h("span", { class: "pill-tag" + (check.accountOnly && !blocked ? " warn" : "") }, tag))
+        }, p.name, tag && h("span", { class: "pill-tag" + (check.accountOnly && !blocked ? " warn" : "") }, tag))
       );
     });
 
@@ -1283,7 +1283,7 @@
     };
     const mkBtn = (it, isPrimary) => {
       const isSelected = state.comparePaymentFilter === it.value;
-      const text = (it.isAll || isPrimary) ? it.label : (isSelected ? "●" : "") + it.label;
+      const text = it.label;
       const chk = checkPayBlocked(it.value);
       return h("button", {
         class: "pill" + (isPrimary ? " pay-primary-btn" : "") + (chk.blocked ? " blocked" : ""),
