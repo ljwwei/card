@@ -1026,11 +1026,35 @@
     const rateText = belowOnePoint
       ? `名目 ${pct(r.nominalRate)}`
       : `合計約 ${pct(r.effectiveRate)}`;
-    $("handleMain").textContent = state.amountError
-      ? "金額格式有誤"
-      : hasAmount
-        ? (belowOnePoint ? `未達 1 點（名目 ${pct(r.nominalRate)}）` : `預估回饋 NT$ ${money(r.totalValue)}（${pct(r.effectiveRate)}）`)
-        : `回饋率 ${pct(r.effectiveRate)}`;
+    const hasPotential = Boolean(
+      r.potential && (
+        hasAmount
+          ? r.potential.totalValue > r.totalValue + 1e-9
+          : r.potential.nominalRate > r.nominalRate + 1e-9
+      )
+    );
+    const potentialText = hasPotential
+      ? (hasAmount ? `（最高 NT$ ${money(r.potential.totalValue)}）` : `（最高 ${pct(r.potential.effectiveRate)}）`)
+      : "";
+
+    const handleEl = $("handleMain");
+    if (state.amountError) {
+      handleEl.textContent = "金額格式有誤";
+    } else if (hasAmount) {
+      const mainLabel = belowOnePoint
+        ? `未達 1 點（名目 ${pct(r.nominalRate)}）`
+        : hasPotential
+          ? `預估回饋 NT$ ${money(r.totalValue)}`
+          : `預估回饋 NT$ ${money(r.totalValue)}（${pct(r.effectiveRate)}）`;
+      handleEl.replaceChildren(
+        ...[mainLabel, hasPotential && h("span", { class: "handle-potential-bracket" }, potentialText)].filter(Boolean)
+      );
+    } else {
+      const mainLabel = `回饋率 ${pct(r.effectiveRate)}`;
+      handleEl.replaceChildren(
+        ...[mainLabel, hasPotential && h("span", { class: "handle-potential-bracket" }, potentialText)].filter(Boolean)
+      );
+    }
     $("handleSub").textContent = `${MODE_TEXT[r.mode]}・${r.merchant.name}`;
 
     let subText = hasAmount
@@ -1042,17 +1066,6 @@
         : pct(r.bestScenario.nominalRate);
       subText = `上方為基本回饋（不限付款來源）；改用「${r.bestScenario.label}」最高約 ${bestSummary}`;
     }
-
-    const hasPotential = Boolean(
-      r.potential && (
-        hasAmount
-          ? r.potential.totalValue > r.totalValue + 1e-9
-          : r.potential.nominalRate > r.nominalRate + 1e-9
-      )
-    );
-    const potentialText = hasPotential
-      ? (hasAmount ? `（最高 NT$ ${money(r.potential.totalValue)}）` : `（最高 ${pct(r.potential.effectiveRate)}）`)
-      : "";
 
     body.append(
       ...[
