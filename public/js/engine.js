@@ -15,12 +15,86 @@
     return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   }
 
+  const WEEKDAY_NAMES = ["", "週一", "週二", "週三", "週四", "週五", "週六", "週日"];
+
+  function parseDateParts(dateStr) {
+    const s = String(dateStr || taiwanToday()).slice(0, 10);
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!m) return null;
+    const dt = new Date(s + "T00:00:00Z");
+    if (Number.isNaN(dt.getTime())) return null;
+    const dayJs = dt.getUTCDay(); // 0=Sun..6=Sat
+    const weekday = dayJs === 0 ? 7 : dayJs; // 1=Mon..7=Sun
+    return { date: s, weekday, dayOfMonth: Number(m[3]), isWeekend: dayJs === 0 || dayJs === 6 };
+  }
+
   function isTaiwanWeekend(dateStr) {
-    const d = String(dateStr || taiwanToday());
-    const dt = new Date(d + "T00:00:00Z");
-    if (Number.isNaN(dt.getTime())) return false;
-    const day = dt.getUTCDay();
-    return day === 0 || day === 6;
+    const p = parseDateParts(dateStr);
+    return p ? p.isWeekend : false;
+  }
+
+  function isTaiwanHoliday(dateStr, config) {
+    const p = parseDateParts(dateStr);
+    if (!p) return false;
+    if (p.isWeekend) return true;
+    const holidays = config && config.meta && Array.isArray(config.meta.holidays) ? config.meta.holidays : [];
+    return holidays.includes(p.date);
+  }
+
+  function hasActiveOn(rule) {
+    return Boolean(rule && rule.activeOn && typeof rule.activeOn === "object" && Object.keys(rule.activeOn).length > 0);
+  }
+
+  function isActiveOnToday(activeOn, dateStr, config) {
+    if (!activeOn || typeof activeOn !== "object") return true;
+    const p = parseDateParts(dateStr);
+    if (!p) return false;
+    if (activeOn.birthdayMonth === true) return false;
+    if (Array.isArray(activeOn.weekdays) && activeOn.weekdays.length) {
+      if (!activeOn.weekdays.includes(p.weekday)) return false;
+    }
+    if (activeOn.dayOfMonthParity === "even" && p.dayOfMonth % 2 !== 0) return false;
+    if (activeOn.dayOfMonthParity === "odd" && p.dayOfMonth % 2 !== 1) return false;
+    if (Array.isArray(activeOn.daysOfMonth) && activeOn.daysOfMonth.length) {
+      if (!activeOn.daysOfMonth.includes(p.dayOfMonth)) return false;
+    }
+    if (activeOn.dayOfMonthFrom != null && p.dayOfMonth < Number(activeOn.dayOfMonthFrom)) return false;
+    if (activeOn.holiday === true && !isTaiwanHoliday(p.date, config)) return false;
+    return true;
+  }
+
+  function describeActiveOn(activeOn) {
+    if (!activeOn || typeof activeOn !== "object") return "";
+    const parts = [];
+    if (activeOn.birthdayMonth === true) parts.push("生日當月");
+    if (activeOn.holiday === true) parts.push("節假日");
+    if (Array.isArray(activeOn.weekdays) && activeOn.weekdays.length) {
+      parts.push(activeOn.weekdays.map((d) => WEEKDAY_NAMES[d] || "").filter(Boolean).join("/"));
+    }
+    if (activeOn.dayOfMonthParity === "even") parts.push("偶數日");
+    if (activeOn.dayOfMonthParity === "odd") parts.push("奇數日");
+    if (Array.isArray(activeOn.daysOfMonth) && activeOn.daysOfMonth.length) {
+      parts.push(`每月${activeOn.daysOfMonth.join("/")}日`);
+    }
+    if (activeOn.dayOfMonthFrom != null) parts.push(`每月${activeOn.dayOfMonthFrom}日起`);
+    return parts.join("・");
+  }
+
+  function formatConditionNote(it, switchPlanLabel) {
+    const cond = it.conditionLabel || describeActiveOn(it.activeOn) || "";
+    const prefixParts = [];
+    if (switchPlanLabel) prefixParts.push(`切${switchPlanLabel}`);
+    if (cond) prefixParts.push(cond);
+    const head = prefixParts.join("・");
+    const minText = it.minAmount != null ? `單筆滿${fmtMoney(it.minAmount)}` : "";
+    const actionVerb = it.mode === "override" ? "享" : "加碼";
+    const rateText = `${actionVerb}${fmtRate(it.ratePercent)}%`;
+    const details = [];
+    if (it.capReward != null) details.push(`${it.capPeriod || ""}上限${fmtMoney(it.capReward)}`);
+    else if (it.capSpend != null) details.push(`${it.capPeriod || ""}上限消費${fmtMoney(it.capSpend)}`);
+    if (it.limited) details.push("限量");
+    const main = `${head}${minText}${rateText}`;
+    return details.length ? `${main}，${details.join("，")}` : main;
   }
 
   function isWeekdayLimited(rule) {
@@ -28,7 +102,11 @@
   }
 
   function needsOptIn(rule) {
-    return Boolean(rule && (rule.requiresRegistration === true || rule.limited === true || isWeekdayLimited(rule)));
+    if (!rule) return false;
+    if (rule.requiresRegistration === true || rule.limited === true) return true;
+    // 有 activeOn 時以 activeOn 判斷日期，不再靠規則名稱猜測星期限定
+    if (hasActiveOn(rule)) return false;
+    return isWeekdayLimited(rule);
   }
 
   function ruleOptInKey(scopeId, rule) {
@@ -244,10 +322,15 @@
   function applyRule(rule, amount) {
     const rate = num(rule.ratePercent, 0);
     let maxSpend = Infinity;
+    let rewardMaxSpend = Infinity;
     if (rule.capSpend != null) maxSpend = rule.capSpend;
-    if (rule.capReward != null && rate > 0) maxSpend = Math.min(maxSpend, Math.round((rule.capReward / (rate / 100)) * 1e4) / 1e4);
+    if (rule.capReward != null && rate > 0) {
+      rewardMaxSpend = rule.capReward / (rate / 100);
+      maxSpend = Math.min(maxSpend, Math.round(rewardMaxSpend * 1e4) / 1e4);
+    }
     const spend = Math.min(amount, maxSpend);
-    let reward = roundBy(rule.rounding, (spend * rate) / 100);
+    const hitRewardCap = rule.capReward != null && rate > 0 && amount >= rewardMaxSpend - 1e-9 && (rule.capSpend == null || rule.capSpend >= rewardMaxSpend - 1e-9);
+    let reward = hitRewardCap ? rule.capReward : roundBy(rule.rounding, (spend * rate) / 100);
     if (rule.capReward != null) reward = Math.min(reward, rule.capReward);
     return { spend, reward, capped: amount > maxSpend, maxSpend: isFinite(maxSpend) ? maxSpend : null };
   }
@@ -273,6 +356,9 @@
         requiresRegistration: !!rule.requiresRegistration,
         limited: rule.limited === true,
         weekdayLimited: isWeekdayLimited(rule),
+        conditionLabel: rule.conditionLabel || "",
+        activeOn: rule.activeOn || null,
+        nonTodayCondition: false,
         minAmount: rule.when && rule.when.minAmount != null ? rule.when.minAmount : null,
         validUntil: rule.validUntil || "",
         fallback: false,
@@ -288,6 +374,7 @@
   // 計算一邊（信用卡或行動支付）的回饋
   function computeSide(rules, ctx) {
     const amount = ctx.amount;
+    const assumeActiveOn = Boolean(ctx.assumeActiveOn);
     const side = { items: [], optionalItems: [], excluded: null, value: 0, nominalRate: 0, matched: 0 };
     const matched = (rules || []).filter((r) => ruleMatches(r, ctx));
     side.matched = matched.length;
@@ -313,9 +400,42 @@
     const scopeId = ctx.scopeId || "";
     const activeMatched = [];
     const optionalMatched = [];
+    const nonTodaySet = new Set();
+
     matched.forEach((r) => {
       if (r.mode === "exclude") return;
-      if (useOptIn && needsOptIn(r) && !isCardOptionOptedIn(r) && !optInSet.has(ruleOptInKey(scopeId, r))) {
+      const hasAO = hasActiveOn(r);
+      const aoActiveToday = !hasAO || isActiveOnToday(r.activeOn, ctx.today, ctx.config);
+      const isReg = r.requiresRegistration === true;
+      const isLim = r.limited === true;
+      const optedIn = !useOptIn || isCardOptionOptedIn(r) || optInSet.has(ruleOptInKey(scopeId, r));
+
+      if (hasAO) {
+        // requiresRegistration 規則不論日期一律維持尚可爭取，不進假設括號
+        if (useOptIn && isReg && !optedIn) {
+          if (aoActiveToday) optionalMatched.push(r);
+          else if (!assumeActiveOn) optionalMatched.push(r);
+          return;
+        }
+        if (!aoActiveToday) {
+          if (assumeActiveOn) {
+            nonTodaySet.add(r);
+            activeMatched.push(r);
+          }
+          // 今日不成立且非假設試算：不進主金額、不進尚可爭取（含 limited+activeOn）
+          return;
+        }
+        // 今日成立：若 limited 且未勾選，維持尚可爭取
+        if (useOptIn && isLim && !optedIn) {
+          optionalMatched.push(r);
+        } else {
+          activeMatched.push(r);
+        }
+        return;
+      }
+
+      // 舊 JSON（無 activeOn）維持原行為，向下相容
+      if (useOptIn && needsOptIn(r) && !optedIn) {
         optionalMatched.push(r);
       } else {
         activeMatched.push(r);
@@ -323,9 +443,14 @@
     });
 
     const optMeta = (r) => {
-      if (!useOptIn || !needsOptIn(r) || isCardOptionOptedIn(r)) return null;
-      const key = ruleOptInKey(scopeId, r);
-      return { optInKey: key, optedIn: optInSet.has(key) };
+      const extra = {};
+      if (nonTodaySet.has(r)) extra.nonTodayCondition = true;
+      if (useOptIn && needsOptIn(r) && !isCardOptionOptedIn(r) && !nonTodaySet.has(r)) {
+        const key = ruleOptInKey(scopeId, r);
+        extra.optInKey = key;
+        extra.optedIn = optInSet.has(key);
+      }
+      return Object.keys(extra).length ? extra : null;
     };
 
     const base = pickBest(activeMatched.filter((r) => r.mode === "base"));
@@ -427,9 +552,17 @@
       base.couponNote = "LINE Pay 領券加碼需 LEVEL2（台新帳戶自動扣繳），目前 LEVEL1 不適用。";
     }
 
-    // 台新 Richart 假日刷：預設依台灣日期（週六日＝假日），平日僅計一般消費基本回饋 0.3%
+    const assumeActiveOn = Boolean(input.assumeActiveOn);
+    const hasJiariActiveOn = Boolean(
+      card && card.id === "taishin-richart" && (card.rules || []).some((r) => {
+        const schemeCond = r.when && r.when.cardOptions && toArr(r.when.cardOptions.scheme);
+        return hasActiveOn(r) && ((schemeCond && schemeCond.includes("jiari")) || /^假日刷/.test(r.name || ""));
+      })
+    );
+
+    // 台新 Richart 假日刷：舊版 JSON（無 activeOn）沿用原本依台灣週末/手動切換邏輯；新版交由 activeOn 判斷
     let effectiveCardRules = card ? card.rules : [];
-    if (card && card.id === "taishin-richart" && options.scheme === "jiari") {
+    if (card && card.id === "taishin-richart" && options.scheme === "jiari" && !hasJiariActiveOn && !assumeActiveOn) {
       const holiday = typeof input.isHoliday === "boolean" ? input.isHoliday : isTaiwanWeekend(today);
       base.isHoliday = holiday;
       if (!holiday) {
@@ -447,6 +580,39 @@
     const optInKeys = input.optInKeys != null ? input.optInKeys : null;
     const cardScope = card ? "card:" + card.id : "";
     const payScope = pay ? "pay:" + pay.id : "";
+    base.potential = null;
+
+    const attachPotential = (target) => {
+      if (assumeActiveOn || input.skipPotential || target.blocked) return target;
+      const hypo = calculate(
+        config,
+        Object.assign({}, input, { today, assumeActiveOn: true, skipPotential: true }),
+        idx
+      );
+      if (!hypo || hypo.blocked) return target;
+      const mainScore = amount > 0 ? target.totalValue : target.nominalRate;
+      const hypoScore = amount > 0 ? hypo.totalValue : hypo.nominalRate;
+      if (hypoScore <= mainScore + 1e-9) return target;
+      const nonTodayItems = [];
+      (hypo.components || []).forEach((comp) => {
+        if (!comp.side || comp.side.excluded) return;
+        (comp.side.items || []).forEach((it) => {
+          if (!it.nonTodayCondition) return;
+          const val = amount > 0 ? it.reward * it.unitValue : it.ratePercent;
+          if (val > 0) nonTodayItems.push(Object.assign({ role: comp.role }, it));
+        });
+      });
+      if (!nonTodayItems.length) return target;
+      target.potential = {
+        totalValue: hypo.totalValue,
+        nominalRate: hypo.nominalRate,
+        effectiveRate: hypo.effectiveRate,
+        items: nonTodayItems,
+        notes: nonTodayItems.map((it) => formatConditionNote(it, "")),
+        switchPlanLabel: "",
+      };
+      return target;
+    };
 
     const compat = checkCombination(config, { cardId: card ? card.id : null, paymentId: pay ? pay.id : null, merchantId: merchant.id }, idx);
     base.bindableNote = compat.bindableNote || "";
@@ -470,31 +636,33 @@
 
     // 1) 只選信用卡 → 直接刷卡
     if (card && !pay) {
-      const ctx = { merchant, amount, today, paymentId: DIRECT, cardId: card.id, options, optInKeys, scopeId: cardScope };
+      const ctx = { config, merchant, amount, today, paymentId: DIRECT, cardId: card.id, options, optInKeys, scopeId: cardScope, assumeActiveOn };
       base.mode = "card";
       base.components.push({ role: "card", title: `${card.bank} ${card.name}`, subtitle: "直接刷卡", side: computeSide(effectiveCardRules, ctx) });
-      return finish(base, amount);
+      finish(base, amount);
+      return attachPotential(base);
     }
 
     // 2) 信用卡 + 行動支付
     if (card && pay) {
       base.mode = "card+payment";
-      const cardCtx = { merchant, amount, today, paymentId: pay.id, cardId: card.id, options, optInKeys, scopeId: cardScope };
+      const cardCtx = { config, merchant, amount, today, paymentId: pay.id, cardId: card.id, options, optInKeys, scopeId: cardScope, assumeActiveOn };
       const cardSide = computeSide(effectiveCardRules, cardCtx);
-      const payCtx = { merchant, amount, today, paymentId: pay.id, cardId: card.id, options, optInKeys, scopeId: payScope };
+      const payCtx = { config, merchant, amount, today, paymentId: pay.id, cardId: card.id, options, optInKeys, scopeId: payScope, assumeActiveOn };
       const paySide = computeSide(paymentRules(pay, ["card"]), payCtx);
       base.components.push({ role: "card", title: `${card.bank} ${card.name}`, subtitle: `綁定 ${pay.name} 付款`, side: cardSide });
       base.components.push({ role: "payment", title: pay.name, subtitle: "行動支付本身回饋", side: paySide });
       finish(base, amount);
 
       if (paySide.excluded) return base;
+      attachPotential(base);
 
       const currentScore = amount > 0 ? base.totalValue : base.nominalRate;
       const scoreLabel = amount > 0 ? "" : "（回饋率）";
 
       // 帳戶限定回饋提示
       accountNames(pay, payCtx).forEach((acc) => {
-        const accSide = computeSide(paymentRules(pay, ["account"], acc), { merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, optInKeys, scopeId: payScope });
+        const accSide = computeSide(paymentRules(pay, ["account"], acc), { config, merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, optInKeys, scopeId: payScope, assumeActiveOn });
         if (accSide.excluded || accSide.nominalRate <= 0) return;
         const s = score(accSide, amount);
         const accEff = amount > 0 ? (accSide.value / amount) * 100 : accSide.nominalRate;
@@ -671,6 +839,11 @@
     matchesQuery,
     taiwanToday,
     isTaiwanWeekend,
+    isTaiwanHoliday,
+    hasActiveOn,
+    isActiveOnToday,
+    describeActiveOn,
+    formatConditionNote,
     isWeekdayLimited,
     ruleOptInKey,
     computeSide,

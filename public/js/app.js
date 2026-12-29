@@ -338,7 +338,13 @@
     box.replaceChildren();
     const card = state.cardId ? state.idx.cardById[state.cardId] : null;
     if (!card) return;
-    const isRichartHoliday = card.id === "taishin-richart" && state.options.scheme === "jiari";
+    const hasRichartJiariActiveOn = card.id === "taishin-richart" && (card.rules || []).some((r) => {
+      const schemeCond = r.when && r.when.cardOptions && Array.isArray(r.when.cardOptions.scheme)
+        ? r.when.cardOptions.scheme
+        : (r.when && r.when.cardOptions && r.when.cardOptions.scheme ? [r.when.cardOptions.scheme] : null);
+      return E.hasActiveOn(r) && ((schemeCond && schemeCond.includes("jiari")) || /^假日刷/.test(r.name || ""));
+    });
+    const isRichartHoliday = card.id === "taishin-richart" && state.options.scheme === "jiari" && !hasRichartJiariActiveOn;
     const isRichartLv1Coupon = card.id === "taishin-richart" && state.options.lpcoupon === "yes" && state.options.level !== "level2";
     if ((card.options && card.options.length) || isRichartHoliday) {
       const rows = (card.options || []).map((opt) =>
@@ -781,6 +787,8 @@
 
   function renderItem(it, amount, isOptional) {
     const badges = [h("span", { class: "badge" }, it.fallback ? "超過上限改算基本" : MODE_LABEL[it.mode] || "")];
+    if (it.nonTodayCondition) badges.push(h("span", { class: "badge warn" }, "非今日條件"));
+    if (it.conditionLabel && it.nonTodayCondition) badges.push(h("span", { class: "badge" }, it.conditionLabel));
     if (it.capped) badges.push(h("span", { class: "badge warn" }, "已達上限"));
     if (it.requiresRegistration) badges.push(h("span", { class: "badge warn" }, "需登錄"));
     if (it.limited) badges.push(h("span", { class: "badge bad" }, "限量"));
@@ -797,7 +805,7 @@
       ? `${it.capPeriod || ""}上限 ${capParts.join("／")}` + (it.maxSpend != null ? `（約刷 ${spendFmt(it.maxSpend)} 元封頂）` : "")
       : "";
 
-    const toggleEl = it.optInKey
+    const toggleEl = it.optInKey && !it.nonTodayCondition
       ? h("label", { class: "optin-toggle" },
           h("input", {
             type: "checkbox",
@@ -817,7 +825,7 @@
           : `${isOptional ? "有機會再得：" : ""}${spendFmt(it.spend)} 元 × ${pct(it.ratePercent)} = ${money(it.reward)} ${it.unit}`)
       : `回饋單位：${it.unit}`;
 
-    return h("div", { class: "item" + (it.fallback ? " fallback" : "") + (isOptional ? " optional" : "") + (it.isAcctItem ? " acct-item" : "") },
+    return h("div", { class: "item" + (it.fallback ? " fallback" : "") + (isOptional ? " optional" : "") + (it.isAcctItem ? " acct-item" : "") + (it.nonTodayCondition ? " non-today" : "") },
       h("div", { class: "item-top" },
         h("div", { class: "item-name" }, it.name),
         h("div", { class: "item-rate" }, (isOptional ? "+" : "") + pct(it.ratePercent))),
@@ -1035,13 +1043,28 @@
       subText = `上方為基本回饋（不限付款來源）；改用「${r.bestScenario.label}」最高約 ${bestSummary}`;
     }
 
+    const hasPotential = Boolean(
+      r.potential && (
+        hasAmount
+          ? r.potential.totalValue > r.totalValue + 1e-9
+          : r.potential.nominalRate > r.nominalRate + 1e-9
+      )
+    );
+    const potentialText = hasPotential
+      ? (hasAmount ? `（最高 NT$ ${money(r.potential.totalValue)}）` : `（最高 ${pct(r.potential.effectiveRate)}）`)
+      : "";
+
     body.append(
       ...[
         h("div", { class: "res-mode" }, `${MODE_TEXT[r.mode]}・${r.merchant.name}`),
         state.amountError && h("div", { class: "inline-note bad", style: "margin-top:8px" }, `⚠️ ${state.amountError}（目前僅顯示回饋率）`),
         h("div", { class: "res-total" },
           h("span", { class: "big" }, bigText),
+          hasPotential && h("span", { class: "potential-bracket" }, potentialText),
           hasAmount && h("span", { class: "rate" }, rateText)),
+        hasPotential && r.potential.notes && r.potential.notes.length > 0 &&
+          h("div", { class: "potential-notes" },
+            r.potential.notes.map((n) => h("div", { class: "potential-note-line" }, n))),
         h("div", { class: "res-sub" }, subText),
         r.card && r.card.id === "cathay-cube" && r.options && r.options.plan === "birthday" &&
           h("div", { class: "inline-note warn", style: "margin-top:10px" }, "⚠️ 慶生月限定：須為持卡人生日當月且已切換「慶生月」方案。"),
@@ -1067,12 +1090,17 @@
       });
     } else {
       r.components.forEach((c) => {
+        const nonTodayItems = hasPotential && r.potential.items
+          ? r.potential.items.filter((it) => it.role === c.role)
+          : [];
         body.append(
           h("div", { class: "component" },
             h("div", { class: "comp-head" },
               h("div", {}, h("h3", {}, c.title), h("div", { class: "sub" }, c.subtitle)),
               h("div", { class: "comp-sum" }, hasAmount ? `約 NT$ ${money(c.side.value)}` : pct(c.side.nominalRate))),
-            renderSide(c.side, r.amount, `c:${r.card ? r.card.id : ""}:${r.payment ? r.payment.id : "direct"}:${r.merchant.id}:${c.role}`))
+            renderSide(c.side, r.amount, `c:${r.card ? r.card.id : ""}:${r.payment ? r.payment.id : "direct"}:${r.merchant.id}:${c.role}`),
+            nonTodayItems.length > 0 && h("div", { class: "non-today-list" },
+              nonTodayItems.map((it) => renderItem(it, r.amount, false))))
         );
       });
     }
@@ -1644,10 +1672,56 @@
         return;
       }
 
+      // 假設試算（僅供括號與說明顯示，不影響主金額、可用張數與排行名次）
+      let bestPotential = null;
+      const mainScore = bestCombo.score;
+      planTrials.forEach((planTrial) => {
+        const trialOpts = planTrial
+          ? Object.assign({}, baseOpts, { [planTrial.key]: planTrial.value })
+          : baseOpts;
+        const hypo = E.calculate(state.config, {
+          cardId: card.id,
+          options: trialOpts,
+          paymentId: bestCombo.pid,
+          merchantId: state.merchantId,
+          amount: state.amount,
+          isHoliday: state.isHoliday,
+          optInKeys: emptyOptIn,
+          assumeActiveOn: true,
+          skipPotential: true,
+        }, state.idx);
+        if (!hypo || hypo.blocked) return;
+        const hypoScore = hasAmount ? hypo.totalValue : hypo.nominalRate;
+        if (hypoScore <= mainScore + 1e-9) return;
+        const nonTodayItems = [];
+        (hypo.components || []).forEach((comp) => {
+          if (!comp.side || comp.side.excluded) return;
+          (comp.side.items || []).forEach((it) => {
+            if (!it.nonTodayCondition) return;
+            const val = hasAmount ? it.reward * it.unitValue : it.ratePercent;
+            if (val > 0) nonTodayItems.push(Object.assign({ role: comp.role }, it));
+          });
+        });
+        if (!nonTodayItems.length) return;
+        if (!bestPotential || hypoScore > bestPotential.score + 1e-9) {
+          const switchedLabel = planTrial && planTrial.value !== bestCombo.planValue ? planTrial.label : "";
+          bestPotential = {
+            score: hypoScore,
+            totalValue: hypo.totalValue,
+            nominalRate: hypo.nominalRate,
+            effectiveRate: hypo.effectiveRate,
+            switchPlanLabel: switchedLabel,
+            items: nonTodayItems,
+            notes: nonTodayItems.map((it) => E.formatConditionNote(it, switchedLabel)),
+          };
+        }
+      });
+
       validRows.push({
         card,
         isConfigured,
         best: bestCombo,
+        potential: bestPotential,
         others: combos.slice(1).filter((o) => !o.cardExcluded || o.res.totalValue > 0 || o.res.nominalRate > 0),
         optSummary: optionSummaryLabel(card, baseOpts, isConfigured),
       });
@@ -1831,6 +1905,9 @@
         ? `${row.card.bank} ${row.card.name}・${row.best.planLabel}`
         : `${row.card.bank} ${row.card.name}`;
 
+      const potBracket = row.potential
+        ? (hasAmount ? `（最高 NT$ ${money(row.potential.totalValue)}）` : `（最高 ${pct(row.potential.effectiveRate)}）`)
+        : "";
       const cardChildren = [
         h("div", { class: "rank-top" },
           h("div", { class: "rank-num" }, String(rank)),
@@ -1840,8 +1917,13 @@
               h("span", { class: "badge accent" }, row.best.payLabel),
               row.optSummary && h("span", {}, row.optSummary))),
           h("div", { class: "rank-score" },
-            h("div", { class: "rank-val" }, valText),
+            h("div", { class: "rank-val" },
+              valText,
+              potBracket && h("span", { class: "rank-potential-bracket" }, potBracket)),
             h("div", { class: "rank-rate" }, rateText))),
+        row.potential && row.potential.notes && row.potential.notes.length > 0 &&
+          h("div", { class: "rank-potential-notes" },
+            row.potential.notes.map((n) => h("div", { class: "potential-note-line" }, n))),
         mainRuleNames.length > 0 && h("div", { class: "rank-detail" }, mainRuleNames.join(" ＋ ")),
         tags.length > 0 && h("div", { class: "rank-tags" }, tags),
         optExpanded && h("div", { class: "optin-detail-list" },

@@ -484,8 +484,48 @@
   .layout.mode-compare { padding-bottom: 28px; }
   .compare-body { padding: 14px; }
   .rank-top { grid-template-columns: auto minmax(0, 1fr); }
-  .rank-score { grid-column: 2; text-align: left; display: flex; gap: 8px; align-items: baseline; }
+  .rank-score { grid-column: 2; text-align: left; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .modal-backdrop { padding: 8px; }
   .modal-card { max-height: 92vh; }
   .modal-head, .modal-sub, .modal-list, .modal-foot { padding-left: 14px; padding-right: 14px; }
+}
+
+.potential-bracket {
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.potential-notes {
+  margin: 2px 0 6px;
+  display: grid;
+  gap: 2px;
+}
+.potential-note-line {
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.rank-potential-bracket {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.rank-potential-notes {
+  margin-top: 4px;
+  display: grid;
+  gap: 2px;
+}
+.non-today-list {
+  margin-top: 8px;
+  display: grid;
+  gap: 8px;
+}
+.item.non-today {
+  border-style: dashed;
+  background: var(--surface-2);
+  opacity: 0.88;
 }
