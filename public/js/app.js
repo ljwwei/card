@@ -1092,13 +1092,18 @@
     if (r.mode === "payment") {
       r.scenarios.forEach((s) => {
         const capped = hasAmount && Math.abs(s.nominalRate - s.effectiveRate) > 0.01;
+        const nonTodayItems = s.key === "any" && hasPotential && r.potential.items
+          ? r.potential.items.filter((it) => it.role === "payment")
+          : [];
         body.append(
           h("div", { class: "scenario" + (s.isBest ? " best" : "") },
             h("div", { class: "scenario-head" },
               h("span", { class: "title" }, s.label, s.isBest && h("span", { class: "badge good", style: "margin-left:6px" }, "回饋最高")),
               h("span", { class: "comp-sum" }, hasAmount ? `約 NT$ ${money(s.totalValue)}（${capped ? "實質 " : ""}${pct(s.effectiveRate)}）` : pct(s.nominalRate))),
             h("div", { class: "desc" }, s.desc),
-            renderSide(s.side, r.amount, `s:${r.payment ? r.payment.id : ""}:${r.merchant.id}:${s.key}`))
+            renderSide(s.side, r.amount, `s:${r.payment ? r.payment.id : ""}:${r.merchant.id}:${s.key}`),
+            nonTodayItems.length > 0 && h("div", { class: "non-today-list" },
+              nonTodayItems.map((it) => renderItem(it, r.amount, false))))
         );
       });
     } else {

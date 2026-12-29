@@ -724,7 +724,7 @@
 
     // 3) 只選行動支付 → 單查
     base.mode = "payment";
-    const ctx = { merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: true, optInKeys, scopeId: payScope };
+    const ctx = { config, merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: true, optInKeys, scopeId: payScope, assumeActiveOn };
     const mk = (key, label, desc, rules, evalCtx) => {
       const side = computeSide(rules, evalCtx || ctx);
       const total = side.value;
@@ -756,13 +756,13 @@
       const cardPool = paymentRules(pay, ["card"]);
       if (!mentioned.length) {
         base.scenarios.push(
-          mk("card", "綁定信用卡付款", "綁定信用卡付款時才有的回饋", cardPool, { merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: false, optInKeys, scopeId: payScope })
+          mk("card", "綁定信用卡付款", "綁定信用卡付款時才有的回饋", cardPool, { config, merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: false, optInKeys, scopeId: payScope, assumeActiveOn })
         );
       } else {
         const anySig = base.scenarios[0].side.items.map((it) => it.name + ":" + it.ratePercent).join("|");
         if (hasGeneric) {
           const genSc = mk("card-generic", "綁定一般信用卡付款", "綁定一般支援之信用卡付款時適用的回饋", cardPool, {
-            merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: false, optInKeys, scopeId: payScope,
+            config, merchant, amount, today, paymentId: pay.id, cardId: null, options: {}, ignoreCards: false, optInKeys, scopeId: payScope, assumeActiveOn,
           });
           const genSig = genSc.side.items.map((it) => it.name + ":" + it.ratePercent).join("|");
           if (genSig !== anySig) base.scenarios.push(genSc);
@@ -771,7 +771,7 @@
         mentioned.forEach((cid) => {
           if (!checkCombination(config, { cardId: cid, paymentId: pay.id, merchantId: merchant.id }, idx).allowed) return;
           const sc = mk("card-" + cid, "", "", cardPool, {
-            merchant, amount, today, paymentId: pay.id, cardId: cid, options: {}, ignoreCards: false, optInKeys, scopeId: payScope,
+            config, merchant, amount, today, paymentId: pay.id, cardId: cid, options: {}, ignoreCards: false, optInKeys, scopeId: payScope, assumeActiveOn,
           });
           const sig = (sc.side.excluded ? "X:" + sc.side.excluded.name : sc.side.items.map((it) => it.name + ":" + it.ratePercent).join("|"));
           if (sig === anySig) return;
@@ -818,7 +818,7 @@
     base.totalValue = first.totalValue;
     base.nominalRate = first.nominalRate;
     base.effectiveRate = first.effectiveRate;
-    return base;
+    return attachPotential(base);
   }
 
   function normalizeSearchText(s) {
