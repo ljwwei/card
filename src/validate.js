@@ -16,6 +16,14 @@ const WHEN_KEYS = [
   "cardOptions",
   "minAmount",
 ];
+const ACTIVE_ON_KEYS = [
+  "weekdays",
+  "dayOfMonthParity",
+  "daysOfMonth",
+  "dayOfMonthFrom",
+  "holiday",
+  "birthdayMonth",
+];
 const RULE_KEYS = [
   "name",
   "mode",
@@ -35,6 +43,8 @@ const RULE_KEYS = [
   "validUntil",
   "fundingSource",
   "requiredAccount",
+  "activeOn",
+  "conditionLabel",
 ];
 const MAX_ERRORS = 80;
 
@@ -231,6 +241,38 @@ export function validateConfig(cfg) {
       }
     } else if (rule.fundingSource !== undefined || rule.requiredAccount !== undefined) {
       W(p, "fundingSource／requiredAccount 只用於行動支付的規則，信用卡規則會忽略");
+    }
+
+    if (rule.conditionLabel !== undefined && rule.conditionLabel !== null && typeof rule.conditionLabel !== "string") {
+      W(`${p}.conditionLabel`, "必須是文字");
+    }
+    if (rule.activeOn !== undefined && rule.activeOn !== null) {
+      if (!isObj(rule.activeOn)) {
+        W(`${p}.activeOn`, "必須是物件");
+      } else {
+        const ao = rule.activeOn;
+        for (const k of Object.keys(ao)) {
+          if (!ACTIVE_ON_KEYS.includes(k)) W(`${p}.activeOn.${k}`, "未知日期條件，系統會忽略");
+        }
+        if (ao.weekdays !== undefined && (!Array.isArray(ao.weekdays) || !ao.weekdays.every((n) => Number.isInteger(n) && n >= 1 && n <= 7))) {
+          W(`${p}.activeOn.weekdays`, "必須是 1～7 的整數陣列（1=週一…7=週日）");
+        }
+        if (ao.dayOfMonthParity !== undefined && ao.dayOfMonthParity !== "odd" && ao.dayOfMonthParity !== "even") {
+          W(`${p}.activeOn.dayOfMonthParity`, '必須是 "odd" 或 "even"');
+        }
+        if (ao.daysOfMonth !== undefined && (!Array.isArray(ao.daysOfMonth) || !ao.daysOfMonth.every((n) => Number.isInteger(n) && n >= 1 && n <= 31))) {
+          W(`${p}.activeOn.daysOfMonth`, "必須是 1～31 的整數陣列");
+        }
+        if (ao.dayOfMonthFrom !== undefined && (!Number.isInteger(ao.dayOfMonthFrom) || ao.dayOfMonthFrom < 1 || ao.dayOfMonthFrom > 31)) {
+          W(`${p}.activeOn.dayOfMonthFrom`, "必須是 1～31 的整數");
+        }
+        if (ao.holiday !== undefined && typeof ao.holiday !== "boolean") {
+          W(`${p}.activeOn.holiday`, "必須是 true 或 false");
+        }
+        if (ao.birthdayMonth !== undefined && typeof ao.birthdayMonth !== "boolean") {
+          W(`${p}.activeOn.birthdayMonth`, "必須是 true 或 false");
+        }
+      }
     }
 
     if (rule.when === undefined) return;
